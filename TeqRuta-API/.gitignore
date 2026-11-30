@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Flask / base de datos
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Certificados TLS (Nginx)
+deploy/certs/
+
+# Túnel / herramientas locales
+.tools/
+.run/
+.ngrok-url
+ngrok.log
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Contexto académico (no forma parte del API)
+Pautas de contexto/

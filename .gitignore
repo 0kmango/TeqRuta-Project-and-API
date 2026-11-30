@@ -1,0 +1,28 @@
+# Artefactos de build y entornos locales
+
+# Android / Gradle
+TeqRuta/.gradle/
+TeqRuta/build/
+TeqRuta/app/build/
+TeqRuta/local.properties
+TeqRuta/.idea/
+TeqRuta/.kotlin/
+*.apk
+*.aab
+
+# Python / Flask
+TeqRuta-API/.venv/
+TeqRuta-API/.env
+TeqRuta-API/.tools/
+TeqRuta-API/.run/
+TeqRuta-API/.ngrok-url
+TeqRuta-API/instance/
+TeqRuta-API/.pytest_cache/
+**/__pycache__/
+*.py[cod]
+
+# Sistema operativo / editores
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
