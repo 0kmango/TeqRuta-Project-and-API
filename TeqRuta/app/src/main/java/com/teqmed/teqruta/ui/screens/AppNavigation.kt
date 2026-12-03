@@ -97,7 +97,7 @@ fun AppNavigation(viewModel: ViajeViewModel) {
                 composable("tecnico_dashboard") { TecnicoDashboard(viewModel) }
                 composable("jefe_dashboard") { JefeDashboard(viewModel) }
                 composable("gerencia_dashboard") { GerenciaDashboard() }
-                composable("admin_dashboard") { AdminDashboard() }
+                composable("admin_dashboard") { AdminDashboard(viewModel) }
             }
         }
     }

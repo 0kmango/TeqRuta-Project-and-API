@@ -7,7 +7,7 @@ import uuid as uuid_lib
 from flask import Blueprint, g, request
 
 from ..extensions import db
-from ..models import ESTADOS_APROBACION, Trip
+from ..models import ESTADOS_APROBACION, Trip, Vehicle
 from ..security import roles_required, token_required
 from ..serializers import trip_to_json
 from ..services.aprobaciones import aplicar_aprobacion
@@ -177,6 +177,25 @@ def _build_trip(cleaned: dict) -> Trip:
     return trip
 
 
+def _actualizar_kilometraje_vehiculo(cleaned: dict) -> None:
+    """RF11: al registrar un viaje, adelanta el odómetro del vehículo si corresponde.
+
+    Así, cuando la app termina un viaje y lo sincroniza, la cantidad de
+    kilometraje que se consulta vía ``GET /api/mantenedores/vehiculos`` queda
+    actualizada. Nunca retrocede el valor existente.
+    """
+
+    patente = str(cleaned.get("vehiculoPatente") or "").strip().upper()
+    if not patente:
+        return
+    vehiculo = Vehicle.query.filter_by(patente=patente).first()
+    if vehiculo is None:
+        return
+    odometro_fin = cleaned.get("odometroFin")
+    if isinstance(odometro_fin, int) and odometro_fin > (vehiculo.kilometraje_actual or 0):
+        vehiculo.kilometraje_actual = odometro_fin
+
+
 def _can_access_trip(trip: Trip) -> bool:
     user = g.current_user
     if user["role"] == "tecnico":
@@ -204,22 +223,53 @@ def _process_trip(data: dict) -> tuple[Trip | None, str, str | None, list[str]]:
         return existente, "duplicado", None, []
 
     db.session.add(_build_trip(cleaned))
+    _actualizar_kilometraje_vehiculo(cleaned)
     return None, "insertado", cleaned["uuid"], []
+
+
+def _extraer_viajes(payload) -> list:
+    """Acepta las formas de payload del contrato de sincronización.
+
+    - ``{"viajes": [ {..}, {..} ]}``  (forma recomendada)
+    - ``[ {..}, {..} ]``              (array directo)
+    - ``{..}``                        (un único viaje como objeto)
+    """
+
+    if isinstance(payload, dict):
+        if "viajes" in payload:
+            viajes = payload.get("viajes")
+        else:
+            # El objeto ES el viaje (contiene uuid/odometroInicio, etc.).
+            viajes = [payload]
+    elif isinstance(payload, list):
+        viajes = payload
+    else:
+        viajes = None
+
+    if not isinstance(viajes, list) or not viajes:
+        raise ApiError(
+            "Se requiere un array 'viajes' con al menos un elemento "
+            "(también se acepta un único viaje como objeto)",
+            400,
+            "validation_error",
+        )
+    return viajes
 
 
 @bp.post("/sync")
 @token_required
 def sync():
-    """RF6: recibe la cola offline y descarta UUIDs repetidos (idempotencia)."""
+    """RF6: recibe la cola offline y descarta UUIDs repetidos (idempotencia).
 
-    data = get_request_json()
-    viajes = data.get("viajes")
-    if not isinstance(viajes, list) or not viajes:
-        raise ApiError(
-            "Se requiere un array 'viajes' con al menos un elemento",
-            400,
-            "validation_error",
-        )
+    Es flexible con el cuerpo: acepta ``{"viajes": [...]}``, un array directo o
+    un único viaje como objeto JSON.
+    """
+
+    payload = request.get_json(silent=True)
+    if payload is None:
+        raise ApiError("Se requiere un cuerpo JSON válido", 400, "invalid_json")
+
+    viajes = _extraer_viajes(payload)
     if len(viajes) > 500:
         raise ApiError("Máximo 500 viajes por lote", 413, "payload_too_large")
 

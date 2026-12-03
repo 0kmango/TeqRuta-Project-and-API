@@ -52,12 +52,17 @@ Si quieres probar exactamente el estado remoto de la app, actualiza o clona
 ### 1.2 Preparar la API
 
 Requisitos: **Python 3.10+**, `make`, `curl`, `tar`/`unzip` y una cuenta gratuita de
-Ngrok. En Windows se recomienda **WSL**.
+Ngrok. En Windows se recomienda **WSL** (solo para `make`; `python run.py` funciona
+nativo). No necesitas instalar PostgreSQL: la API lo levanta sola.
 
 ```bash
 cd TeqRuta-API
 make setup
 ```
+
+> Al iniciar (`make publicar` o `python run.py`), la API usa el PostgreSQL de
+> `DATABASE_URL` o **levanta uno portable automáticamente** (descarga única, sin Docker
+> ni instalación) y **crea la base `teqruta` y las tablas** si faltan. Ver 5.3.
 
 `make setup`:
 
@@ -165,7 +170,7 @@ En PowerShell sin WSL, levanta Flask y Ngrok por separado y define
 | Cliente | Android Kotlin, Compose, MVVM, Room | Registro offline, cámara, cola de pendientes |
 | Túnel | Ngrok | HTTPS público hacia `127.0.0.1:5000` |
 | API | Flask 3 + Blueprints | Auth, viajes, reportes y mantenedores |
-| Persistencia | SQLAlchemy (SQLite/PostgreSQL) | Usuarios, flota, destinos, tarifas, viajes |
+| Persistencia | SQLAlchemy + **PostgreSQL** (crea la base al iniciar) | Usuarios, flota, destinos, tarifas, viajes |
 | Seguridad | JWT + Bcrypt + RBAC | Token por petición y permisos por rol |
 | Panel web | Flask + Jinja2 + sesión/CSRF | Dashboard: viajes, aprobaciones, flota, usuarios, tarifas y reportes |
 | Observabilidad | Sentry (opcional) | Registro de errores en producción |
@@ -221,12 +226,15 @@ TeqRuta-API/
 │   ├── mantenedores/        # vehículos, destinos, usuarios y tarifas
 │   ├── admin/               # panel web: rutas + plantillas Jinja
 │   ├── services/            # costos, combustible, reportes y aprobaciones
+│   ├── db_autostart.py      # levanta PostgreSQL automáticamente (portable/Docker)
+│   ├── db_bootstrap.py      # crea la base PostgreSQL si no existe
+│   ├── pg_portable.py       # descarga/ejecuta PostgreSQL portable (sin Docker)
 │   ├── api.py               # health e índice
 │   ├── config.py            # variables de entorno
 │   ├── observability.py     # Sentry opcional
 │   ├── models.py            # SQLAlchemy
 │   ├── security.py          # JWT/Bcrypt/RBAC
-│   ├── seed.py              # datos demo
+│   ├── seed.py              # usuarios base (catálogo vacío)
 │   └── serializers.py
 ├── deploy/
 │   ├── nginx.conf           # TLS + proxy a Gunicorn
@@ -242,17 +250,18 @@ TeqRuta-API/
 ├── docker-compose.yml       # PostgreSQL + API + Nginx
 ├── gunicorn.conf.py         # workers, timeouts y logs
 ├── Makefile                 # setup, test, publicar, smoke, prod-*
-├── run.py                   # servidor de desarrollo
-├── wsgi.py                  # entrada para Gunicorn
-├── requirements.txt         # base (incluye sentry-sdk)
-├── requirements-prod.txt    # gunicorn + psycopg
+├── run.py                   # servidor de desarrollo (arranca PostgreSQL solo)
+├── wsgi.py                  # entrada para Gunicorn (producción)
+├── requirements.txt         # base (incluye sentry-sdk y psycopg)
+├── requirements-prod.txt    # gunicorn
 ├── requirements-dev.txt     # producción + pytest
 ├── .env.example
 └── .env.production.example
 ```
 
-Archivos **no versionados**: `.env`, `.venv/`, `.tools/`, `.run/`, `.ngrok-url`,
-`instance/`, bases SQLite, cachés y logs.
+Archivos **no versionados**: `.env`, `.venv/`, `.tools/` (incluye `.tools/pg/` con el
+PostgreSQL portable), `.run/`, `.ngrok-url`, `instance/` (incluye `instance/pgdata`),
+cachés y logs.
 
 ---
 
@@ -262,7 +271,9 @@ Archivos **no versionados**: `.env`, `.venv/`, `.tools/`, `.run/`, `.ngrok-url`,
 - `pip`, `venv`, `make`, `curl`, `tar`/`unzip`.
 - Cuenta gratuita de [Ngrok](https://ngrok.com) y su authtoken.
 - Opcional: Android Studio + SDK 37 para la app.
-- Opcional: PostgreSQL y `psycopg[binary]` para producción.
+- **PostgreSQL 14+** (motor por defecto). El driver `psycopg` se instala con las
+  dependencias; puedes levantar un servidor local con `make db-postgres`
+  (Docker, puerto **5433**).
 - Sistema recomendado: Linux, macOS o WSL. El orquestador usa procesos POSIX; en
   Windows nativo ejecuta los comandos dentro de WSL.
 
@@ -292,8 +303,13 @@ subas al repositorio.
 | `SECRET_KEY` | generado por setup | Clave de Flask |
 | `JWT_SECRET_KEY` | generado por setup | Firma de JWT (mínimo 32 bytes) |
 | `JWT_EXPIRE_HOURS` | `8` | Vigencia del token |
-| `DATABASE_URL` | `sqlite:///teqruta.db` | SQLAlchemy; SQLite por defecto |
-| `SEED_DEMO_USERS` | `true` | Carga usuarios/flota/destinos demo |
+| `DATABASE_URL` | `postgresql+psycopg://teqruta:teqruta@127.0.0.1:5433/teqruta` | Conexión a **PostgreSQL** (motor por defecto) |
+| `POSTGRES_PORT` | `5433` | Puerto de PostgreSQL; cambia solo el puerto dentro de `DATABASE_URL` |
+| `POSTGRES_MAINTENANCE_DB` | `postgres` | Base de mantenimiento usada para crear la base si no existe |
+| `DB_AUTOSTART` | `true` | Levanta PostgreSQL automáticamente al iniciar (portable y, si falla, Docker) |
+| `PG_PORTABLE_VERSION` | `16.9.0` | Versión del PostgreSQL portable que se descarga |
+| `SEED_DEMO_USERS` | `true` | Crea los usuarios base (técnico/jefe/gerencia/admin) |
+| `SEED_DEMO_CATALOGOS` | `false` | Siembra flota, destinos y tarifa demo. Por defecto el catálogo arranca vacío para cargarlo a mano |
 | `CORS_ORIGINS` | `*` | Orígenes permitidos; restringir en producción |
 | `PUBLIC_BASE_URL` | vacío | URL canónica opcional para enlaces |
 | `NGROK_AUTHTOKEN` | vacío | Token de Ngrok (obligatorio para publicar) |
@@ -311,8 +327,64 @@ subas al repositorio.
 | `DEFAULT_RENDIMIENTO_KM_L` | `10` | Rendimiento por defecto |
 | `DESVIACION_UMBRAL_PCT` | `10` | Umbral de alerta de desviación |
 
-La base SQLite se crea en `instance/` al iniciar. Para reiniciar datos demo, detén la
-API y elimina `instance/teqruta.db`.
+### 5.3 Arranque automático de PostgreSQL
+
+No hay que preparar la base a mano: al iniciar la API (`make publicar`,
+`python run.py` o `make db-portable`) se resuelve en este orden:
+
+1. Si ya hay un servidor escuchando en `DATABASE_URL`, se reutiliza.
+2. Si no, se levanta un **PostgreSQL portable** (descarga única a `.tools/pg/`, sin
+   Docker ni permisos de administrador; funciona en **Linux, macOS y Windows**) y se
+   inicializa en `instance/pgdata`.
+3. Si eso falla y hay **Docker**, se levanta un contenedor `teqruta-postgres`.
+4. Si nada funciona, se muestra un error claro con instrucciones.
+
+Además, la API **crea la base `teqruta` si no existe** y luego las tablas
+(`AUTO_CREATE_DB=true`). El puerto por defecto es **5433** (no el 5432 estándar) para
+evitar conflictos y restricciones de red; cámbialo con `POSTGRES_PORT`.
+
+```bash
+python run.py          # arranca todo solo (BD incluida)
+make db-portable       # opcional: descarga/arranca el PostgreSQL portable ahora
+make db-detener        # detiene el PostgreSQL portable
+make db-postgres       # alternativa: usar Docker en vez del portable
+```
+
+> La primera ejecución del modo portable **descarga ~15 MB** (necesita internet);
+> después arranca al instante. `.tools/` e `instance/` están en `.gitignore`.
+> Para desactivar el arranque automático define `DB_AUTOSTART=false`.
+
+Variables relacionadas: `DATABASE_URL`, `POSTGRES_PORT`, `POSTGRES_MAINTENANCE_DB`,
+`DB_AUTOSTART`, `PG_PORTABLE_VERSION`.
+
+Para partir de cero, detén la API y elimina el clúster portable:
+
+```bash
+make db-detener && rm -rf instance/pgdata
+```
+
+Si prefieres tu propio PostgreSQL, solo ajusta `DATABASE_URL` (y opcionalmente
+`POSTGRES_PORT`); no hace falta crear la base a mano.
+
+### 5.4 Migración desde SQLite
+
+La API ya **no** usa SQLite por defecto. Si venías de una versión con
+`DATABASE_URL=sqlite:///teqruta.db`:
+
+1. Actualiza `.env` (o bórralo y ejecuta `make setup` para regenerarlo desde el
+   ejemplo):
+
+   ```dotenv
+   DATABASE_URL=postgresql+psycopg://teqruta:teqruta@127.0.0.1:5433/teqruta
+   POSTGRES_PORT=5433
+   ```
+
+2. No hace falta levantar nada: al iniciar la API se arranca el PostgreSQL portable
+   (o `make db-portable` para forzarlo; `make db-postgres` es la alternativa Docker).
+3. La API crea la base `teqruta` (si falta) y las tablas automáticamente.
+4. Los datos del SQLite antiguo **no se migran**: la flota y los destinos se cargan de
+   nuevo desde la app (“Nuevo Vehículo”) o el panel `/admin`; los usuarios base se
+   siembran solos (`tecnico@teqmed.cl`, `jefe@teqmed.cl`, etc.).
 
 ---
 
@@ -373,14 +445,17 @@ La app debe apuntar a la URL HTTPS resultante (`local.properties`,
 gunicorn --bind 127.0.0.1:5000 --workers 2 wsgi:app
 ```
 
-Mantén Gunicorn en loopback detrás de Ngrok, Nginx o un reverse proxy con TLS. Si
-cambias a PostgreSQL:
+Mantén Gunicorn en loopback detrás de Ngrok, Nginx o un reverse proxy con TLS.
+**PostgreSQL** es el motor por defecto (el driver `psycopg` ya viene en
+`requirements.txt`); solo configura la conexión en `.env`:
 
 ```bash
-pip install "psycopg[binary]"
 # .env
-DATABASE_URL=postgresql+psycopg://usuario:clave@host:5432/teqruta
+DATABASE_URL=postgresql+psycopg://usuario:clave@127.0.0.1:5433/teqruta
+POSTGRES_PORT=5433
 ```
+
+La base se crea automáticamente si no existe al arrancar la API.
 
 Para el despliegue completo (PostgreSQL + Gunicorn + Nginx con Docker Compose) usa los
 comandos `make prod-*` descritos en la [sección 15](#15-despliegue-de-producción-postgresql--gunicorn--nginx).
@@ -435,6 +510,10 @@ La prueba instrumentada contra el túnel se describe en el
 ---
 
 ## 8. Usuarios demo
+
+Por defecto la API **solo** crea cuentas base (abajo). La flota, los destinos y la
+tarifa **no** se siembran: se cargan manualmente desde la app (“Nuevo Vehículo”)
+o el panel `/admin`. Para sembrar el catálogo demo define `SEED_DEMO_CATALOGOS=true`.
 
 Con `SEED_DEMO_USERS=true`:
 
@@ -526,6 +605,15 @@ Filtros: `anio`, `mes`, `cliente`, `desde`, `hasta`.
 ---
 
 ## 10. Contrato de sincronización
+
+> 📮 ¿Vas a probar con Postman? Todos los cuerpos de petición están en
+> [`docs/POSTMAN.md`](docs/POSTMAN.md).
+
+El endpoint `/api/viajes/sync` es **flexible** con el cuerpo: acepta
+`{"viajes": [ ... ]}` (recomendado), un **array directo** de viajes, o un **único
+viaje como objeto JSON**. Al insertar un viaje, si la patente existe como
+vehículo y `odometroFin` supera su kilometraje actual, el servidor **adelanta el
+odómetro del vehículo** (visible luego en `GET /api/mantenedores/vehiculos`).
 
 ```http
 POST /api/viajes/sync
@@ -732,7 +820,7 @@ make prod-env      # genera .env.production con SECRET_KEY, JWT y clave PostgreS
 make prod-cert     # certificado autofirmado para pruebas (o usa Let's Encrypt)
 make prod-config   # valida docker-compose.yml + .env.production
 make prod-up       # construye y levanta el stack en segundo plano
-make prod-init     # crea las tablas en PostgreSQL (sin datos demo)
+make prod-init     # opcional: fuerza la creación de tablas (la API ya las crea al iniciar)
 make prod-admin    # crea un administrador de forma interactiva
 make prod-logs     # sigue los logs
 make prod-down     # detiene el stack (conserva el volumen de datos)
@@ -741,8 +829,12 @@ make prod-down     # detiene el stack (conserva el volumen de datos)
 Detalles relevantes:
 
 - `DATABASE_URL` se construye dentro de Docker como
-  `postgresql+psycopg://<user>:<pass>@db:5432/<db>`; el driver `psycopg[binary]` viene
-  en `requirements-prod.txt`.
+  `postgresql+psycopg://<user>:<pass>@db:5432/<db>` (red interna); el driver `psycopg`
+  viene en `requirements.txt`.
+- La API **crea la base y las tablas al iniciar** (`AUTO_CREATE_DB=true`), por lo que
+  `make prod-init` es opcional.
+- PostgreSQL se publica en el host en el puerto **5433** (`POSTGRES_HOST_PORT`), no en
+  el 5432 estándar.
 - La imagen usa `python:3.12-slim`, usuario sin privilegios y `HEALTHCHECK` contra
   `/api/health`.
 - `gunicorn.conf.py` define workers `gthread`, timeouts y reciclado de workers.
@@ -757,8 +849,9 @@ Detalles relevantes:
 ## 16. Pruebas
 
 ```bash
-make test          # pytest: 41 pruebas (SQLite en memoria)
-make test-postgres # la misma suite contra PostgreSQL
+make test          # pytest (SQLite en memoria; no requiere servidor)
+make db-postgres   # opcional: PostgreSQL local en el puerto 5433 (Docker)
+make test-postgres # la misma suite contra PostgreSQL en el puerto 5433
 make smoke-local   # E2E contra 127.0.0.1:5000
 make smoke         # 12 verificaciones E2E contra la URL pública
 ```
@@ -780,14 +873,14 @@ Cobertura:
   actualización de `local.properties`;
 - smoke test completo contra un servidor Flask real.
 
-Las pruebas unitarias usan SQLite en memoria y no dependen de Internet. El smoke usa
-HTTP real y elimina el viaje de prueba al terminar.
+La aplicación usa **PostgreSQL** por defecto, pero la suite `make test` corre con
+SQLite en memoria para no depender de un servidor; `make test-postgres` (o
+`TEST_DATABASE_URL`) la ejecuta contra PostgreSQL real. Ninguna prueba requiere
+Internet. El smoke usa HTTP real y elimina el viaje de prueba al terminar.
 
-**Nota Windows:** en Windows nativo, `tests/test_env_setup.py::test_crear_env_genera_secretos_y_copia_token`
-puede fallar con `assert 438 == 384`. `chmod(0o600)` no aplica permisos POSIX en NTFS,
-por lo que el archivo queda con `0o666`. Es una limitación ambiental, no un error de la
-API; la verificación local en Windows dio **40 pruebas aprobadas y 1 fallida por este
-motivo**. Ejecuta `make test` dentro de WSL para obtener las 41 aprobadas.
+**Windows y Linux:** la comprobación de permisos POSIX (`chmod 0o600`) se omite
+automáticamente en Windows/NTFS, de modo que la suite pasa igual en ambos sistemas
+sin necesidad de WSL.
 
 ---
 
@@ -795,13 +888,13 @@ motivo**. Ejecuta `make test` dentro de WSL para obtener las 41 aprobadas.
 
 - Generar `SECRET_KEY` y `JWT_SECRET_KEY` largos y únicos (`make setup` ya lo hace).
 - `SEED_DEMO_USERS=false`.
-- PostgreSQL + `psycopg[binary]` y backups.
+- PostgreSQL (motor por defecto) con backups programados y un puerto de host distinto de 5432 (`POSTGRES_HOST_PORT=5433`).
 - Gunicorn con 2+ workers detrás de Nginx/Ngrok.
 - HTTPS obligatorio; restringir `CORS_ORIGINS`.
 - Mantener Flask/Gunicorn en `127.0.0.1`; nunca publicar el puerto 5000.
 - Con `TRUST_PROXY=true`, no exponer Flask directamente a Internet (un cliente podría
   falsificar `X-Forwarded-For`).
-- No versionar `.env`, `.run/`, `.tools/` ni bases SQLite.
+- No versionar `.env`, `.run/`, `.tools/` ni datos/volúmenes de PostgreSQL.
 - Rotar `NGROK_AUTHTOKEN` si se filtra.
 - Firmar el APK release y distribuir por un canal controlado.
 
@@ -821,8 +914,10 @@ motivo**. Ejecuta `make test` dentro de WSL para obtener las 41 aprobadas.
 | Cambia la URL al reiniciar | Configura `NGROK_DOMAIN` estático y recompila una vez. |
 | `make: command not found` | Instala `make` o ejecuta `python scripts/tunel.py ...` directamente. |
 | Windows nativo falla | Usa WSL; el orquestador y el Makefile son POSIX. |
-| Falla `test_crear_env_genera_secretos_y_copia_token` | `chmod(0o600)` no aplica en NTFS (`438` vs `384`); es ambiental. Ejecuta `make test` en WSL. |
-| Quiero reiniciar datos demo | Detén la API y borra `instance/teqruta.db`. |
+| Falla `test_crear_env_genera_secretos_y_copia_token` | En versiones antiguas por `chmod` en NTFS; ahora esa comprobación se omite en Windows. |
+| `No hay PostgreSQL disponible...` | Sin internet en el primer arranque (modo portable) o el puerto está ocupado. Usa `make db-postgres` (Docker) o `make db-portable` y ajusta `DATABASE_URL`/`POSTGRES_PORT`. |
+| `puerto 5433 ya está en uso` | Cambia `POSTGRES_PORT`/`POSTGRES_HOST_PORT` y actualiza `DATABASE_URL`. |
+| Quiero reiniciar los datos | Detén la API y borra la base (`DROP DATABASE teqruta;`) o cambia el nombre en `DATABASE_URL`. |
 | App no encuentra el proyecto Android | `TEQRUTA_APP_DIR=/ruta/TeqRuta make publicar`. |
 
 ---

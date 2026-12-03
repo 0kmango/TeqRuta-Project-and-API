@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.teqmed.teqruta.model.Viaje
 import com.teqmed.teqruta.ui.components.MetricSummaryCard
@@ -488,17 +490,17 @@ fun GerenciaDashboard() {
 }
 
 @Composable
-fun AdminDashboard() {
+fun AdminDashboard(viewModel: ViajeViewModel) {
     val haptic = LocalHapticFeedback.current
     var showAddVehicleDialog by remember { mutableStateOf(false) }
 
-    val flotaVehicular = remember {
-        mutableStateListOf(
-            VehicleInfo("HK-8932", "Toyota Hilux 4x4", "11,5 km/L", "45.200 km", "carlos.perez@teqmed.cl"),
-            VehicleInfo("JP-4021", "Nissan Navara", "12,0 km/L", "28.150 km", "andres.soto@teqmed.cl"),
-            VehicleInfo("CB-1290", "Chevrolet Colorado", "10,8 km/L", "61.900 km", "mauricio.gomez@teqmed.cl")
-        )
-    }
+    // La flota es la fuente de verdad del backend; se recarga al entrar al panel.
+    val flotaVehicular by viewModel.vehiculos.collectAsState()
+    val cargandoFlota by viewModel.vehiculosCargando.collectAsState()
+    val errorFlota by viewModel.vehiculosError.collectAsState()
+    var mensajeFlota by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) { viewModel.cargarVehiculos() }
 
     Column(
         modifier = Modifier
@@ -560,6 +562,76 @@ fun AdminDashboard() {
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        mensajeFlota?.let { texto ->
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = texto,
+                    modifier = Modifier.padding(12.dp),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        if (cargandoFlota) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Cargando flota...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        errorFlota?.let { error ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(error, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        if (!cargandoFlota && flotaVehicular.isEmpty() && errorFlota == null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(modifier = Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "No hay vehículos registrados. Agrega el primero con «Nuevo Vehículo».",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
         flotaVehicular.forEach { vehiculo ->
             ElevatedCard(
                 shape = RoundedCornerShape(14.dp),
@@ -582,7 +654,7 @@ fun AdminDashboard() {
                                 Text(vehiculo.modelo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        StatusChip(vehiculo.rendimiento, Icons.Outlined.LocalGasStation, InfoBlue)
+                        StatusChip("${FormatUtils.formatDecimal(vehiculo.rendimiento)} km/L", Icons.Outlined.LocalGasStation, InfoBlue)
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -596,11 +668,11 @@ fun AdminDashboard() {
                     ) {
                         Column {
                             Text("Odómetro Actual:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(vehiculo.kilometrajeActual, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                            Text("${FormatUtils.formatNumber(vehiculo.kilometrajeActual)} km", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("Técnico Asignado:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(vehiculo.tecnicoEmail, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text(vehiculo.tecnicoEmail ?: "Sin asignar", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -663,6 +735,9 @@ fun AdminDashboard() {
                 }
             }
         }
+
+        // Espacio final para que el último bloque no quede bajo la barra del sistema.
+        Spacer(modifier = Modifier.height(24.dp))
     }
 
     if (showAddVehicleDialog) {
@@ -671,78 +746,114 @@ fun AdminDashboard() {
         var nuevoRendimiento by remember { mutableStateOf("") }
         var nuevoKm by remember { mutableStateOf("") }
         var nuevoTecnico by remember { mutableStateOf("") }
+        var errorDialogo by remember { mutableStateOf<String?>(null) }
+        var guardando by remember { mutableStateOf(false) }
 
         AlertDialog(
-            onDismissRequest = { showAddVehicleDialog = false },
+            onDismissRequest = { if (!guardando) showAddVehicleDialog = false },
             title = { Text("Registrar Nuevo Vehículo", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Desplazable: en pantallas pequeñas los 5 campos excedían el alto.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = nuevaPatente,
                         onValueChange = { nuevaPatente = it },
                         label = { Text("Patente (ej. AB-1234)") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = nuevoModelo,
                         onValueChange = { nuevoModelo = it },
                         label = { Text("Modelo / Marca") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = nuevoRendimiento,
                         onValueChange = { nuevoRendimiento = it },
-                        label = { Text("Rendimiento (ej. 11,0 km/L)") },
+                        label = { Text("Rendimiento (km/L, ej. 11.5)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = nuevoKm,
                         onValueChange = { nuevoKm = it },
-                        label = { Text("Kilometraje Actual (ej. 15.000 km)") },
+                        label = { Text("Kilometraje Actual (km, ej. 15000)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = nuevoTecnico,
                         onValueChange = { nuevoTecnico = it },
-                        label = { Text("Correo Técnico Asignado") },
+                        label = { Text("Correo Técnico (opcional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    errorDialogo?.let { error ->
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(
+                    enabled = !guardando,
                     onClick = {
-                        if (nuevaPatente.isNotBlank() && nuevoModelo.isNotBlank()) {
-                            flotaVehicular.add(
-                                VehicleInfo(
-                                    patente = nuevaPatente.uppercase(),
-                                    modelo = nuevoModelo,
-                                    rendimiento = if (nuevoRendimiento.isNotBlank()) nuevoRendimiento else "11.0 km/L",
-                                    kilometrajeActual = if (nuevoKm.isNotBlank()) nuevoKm else "0 km",
-                                    tecnicoEmail = if (nuevoTecnico.isNotBlank()) nuevoTecnico else "sin.asignar@teqmed.cl"
-                                )
-                            )
-                            showAddVehicleDialog = false
+                        val rendimiento = nuevoRendimiento.replace(',', '.').toDoubleOrNull()
+                        val km = nuevoKm.filter { it.isDigit() }.toIntOrNull()
+                        errorDialogo = when {
+                            nuevaPatente.isBlank() || nuevoModelo.isBlank() ->
+                                "Patente y modelo son obligatorios."
+                            rendimiento == null || rendimiento <= 0 ->
+                                "El rendimiento debe ser un número mayor que 0."
+                            km == null ->
+                                "El kilometraje debe ser un número entero (0 o mayor)."
+                            else -> null
+                        }
+                        if (errorDialogo == null && rendimiento != null && km != null) {
+                            guardando = true
+                            viewModel.crearVehiculo(
+                                patente = nuevaPatente,
+                                modelo = nuevoModelo,
+                                rendimiento = rendimiento,
+                                kilometrajeActual = km,
+                                tecnicoEmail = nuevoTecnico
+                            ) { resultado ->
+                                guardando = false
+                                resultado
+                                    .onSuccess { creado ->
+                                        mensajeFlota = "Vehículo ${creado.patente} agregado correctamente."
+                                        showAddVehicleDialog = false
+                                    }
+                                    .onFailure {
+                                        errorDialogo = it.message ?: "No se pudo crear el vehículo."
+                                    }
+                            }
                         }
                     },
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Guardar Vehículo")
+                    Text(if (guardando) "Guardando..." else "Guardar Vehículo")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddVehicleDialog = false }) {
+                TextButton(onClick = { if (!guardando) showAddVehicleDialog = false }) {
                     Text("Cancelar")
                 }
             }
         )
     }
 }
-
-data class VehicleInfo(
-    val patente: String,
-    val modelo: String,
-    val rendimiento: String,
-    val kilometrajeActual: String,
-    val tecnicoEmail: String
-)

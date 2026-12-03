@@ -23,7 +23,7 @@ jobs:
           - bd: sqlite
             database_url: sqlite:///:memory:
           - bd: postgresql
-            database_url: postgresql+psycopg://teqruta:teqruta@127.0.0.1:5432/teqruta_test
+            database_url: postgresql+psycopg://teqruta:teqruta@127.0.0.1:5433/teqruta_test
     services:
       postgres:
         image: postgres:16-alpine
@@ -32,7 +32,8 @@ jobs:
           POSTGRES_PASSWORD: teqruta
           POSTGRES_DB: teqruta_test
         ports:
-          - 5432:5432
+          # Puerto del host 5433 (no el 5432 estándar).
+          - 5433:5432
         options: >-
           --health-cmd "pg_isready -U teqruta -d teqruta_test"
           --health-interval 10s

@@ -25,7 +25,7 @@ TeqRuta es una solución compuesta por dos aplicaciones que trabajan juntas:
 ┌──────────────────────────┐        HTTP/HTTPS        ┌──────────────────────────┐
 │ App Android              │  ──────────────────────> │ API Flask                │
 │ Kotlin + Jetpack Compose │  <────────────────────── │ SQLAlchemy + JWT         │
-│ Room + Retrofit          │        JSON + JWT        │ SQLite / PostgreSQL      │
+│ Room + Retrofit          │        JSON + JWT        │ PostgreSQL + SQLAlchemy  │
 └──────────────────────────┘                          └──────────────────────────┘
 ```
 
@@ -78,7 +78,7 @@ las referencian como proyectos hermanos sigan funcionando.
 | Sesión | JWT en `SessionManager` |
 | Trabajo en segundo plano | WorkManager |
 | API | Flask 3 + Blueprints |
-| Persistencia API | SQLAlchemy (SQLite por defecto, PostgreSQL opcional) |
+| Persistencia API | **PostgreSQL** vía SQLAlchemy (se levanta y crea la base automáticamente) |
 | Seguridad | JWT + Bcrypt + RBAC |
 | Panel web | Flask + Jinja2 + sesión/CSRF |
 | Túnel | Ngrok |
@@ -101,7 +101,8 @@ las referencian como proyectos hermanos sigan funcionando.
 - `pip` y `venv`.
 - En Linux/macOS/WSL: `make`, `curl`, `tar`/`unzip`.
 - Opcional: cuenta de Ngrok para publicar la API por HTTPS.
-- Opcional: PostgreSQL y Docker para el despliegue de producción.
+- **No necesitas instalar PostgreSQL**: la API arranca uno **portable** automáticamente
+  (descarga única la primera vez). Opcional: Docker o tu propio PostgreSQL.
 
 ---
 
@@ -130,6 +131,11 @@ $env:FLASK_DEBUG = "false"
 .\.venv\Scripts\python run.py
 ```
 
+> Al ejecutar `run.py` la API **levanta PostgreSQL sola** (modo portable, puerto
+> **5433**, sin Docker ni instalación) y **crea la base `teqruta` y las tablas** si
+> faltan. La primera vez descarga ~15 MB (requiere internet). Si ya tienes un
+> PostgreSQL, ajusta `DATABASE_URL`/`POSTGRES_PORT` en `.env` y usa ese.
+
 La API queda en:
 
 ```text
@@ -155,6 +161,7 @@ cd TeqRuta-API
 
 make setup
 # Edita .env y agrega NGROK_AUTHTOKEN si vas a publicar con Ngrok.
+# No hace falta levantar PostgreSQL: `make publicar` lo arranca solo (portable).
 
 make publicar   # Flask + túnel HTTPS + actualiza ../TeqRuta/local.properties
 make smoke      # 12 verificaciones E2E
@@ -261,6 +268,10 @@ su página HTML de advertencia en lugar del JSON de la API.
 
 ## 7. Usuarios demo
 
+La API arranca **sin datos de catálogo**: la flota, los destinos y la tarifa se
+cargan manualmente desde la app (“Nuevo Vehículo”) o el panel `/admin`. Solo se
+crean las cuentas base. Para sembrar el catálogo demo usa `SEED_DEMO_CATALOGOS=true`.
+
 Con `SEED_DEMO_USERS=true` (valor por defecto en desarrollo), la API crea:
 
 | Correo | Contraseña | Rol |
@@ -317,7 +328,13 @@ centraliza el cálculo de costos y desviaciones.
 2. `NetworkHelper` o `SyncWorker` detectan conectividad.
 3. `ViajeRepository` envía los pendientes a `POST /api/viajes/sync`.
 4. La API inserta los nuevos, ignora duplicados por UUID y rechaza los inválidos.
+   El endpoint acepta `{"viajes":[...]}`, un array directo o un viaje único.
 5. La app marca como sincronizados solo los UUID aceptados.
+6. Al insertar un viaje, la API adelanta el kilometraje del vehículo si el
+   `odometroFin` lo supera (consulta luego `GET /api/mantenedores/vehiculos`).
+
+> Los cuerpos de petición listos para Postman están en
+> [`TeqRuta-API/docs/POSTMAN.md`](TeqRuta-API/docs/POSTMAN.md).
 
 Esto permite registrar viajes en terreno sin señal y subirlos después.
 
@@ -473,9 +490,8 @@ cd TeqRuta-API
 .\.venv\Scripts\python -m pytest
 ```
 
-Resultado de referencia: **41 pruebas**, con **40 aprobadas y 1 fallida en Windows**
-por la limitación de permisos POSIX `chmod(0o600)` sobre NTFS. En Linux/WSL las 41
-deberían pasar.
+Resultado de referencia: **todas las pruebas pasan** en Windows y Linux (la suite usa
+SQLite en memoria, así que no requiere PostgreSQL para ejecutarse).
 
 Smoke local:
 
@@ -495,6 +511,7 @@ Resultado de referencia: **12/12 verificaciones OK**.
 | Síntoma | Causa / solución |
 |---|---|
 | `401` al iniciar sesión | Verifica `/api/health`, que la base tenga seed y usa las credenciales `@teqmed.cl` |
+| La API no levanta la base (`No hay PostgreSQL disponible...`) | Revisa internet (el modo portable descarga los binarios la primera vez) o levanta uno con `make db-postgres` y ajusta `DATABASE_URL`/`POSTGRES_PORT`. |
 | La app no conecta | La API debe estar corriendo y la URL debe ser accesible desde el dispositivo |
 | `10.0.2.2` no responde | Prueba `adb reverse tcp:5000 tcp:5000` y compila con `http://localhost:5000/` |
 | `CLEARTEXT communication not permitted` | Usa HTTPS o una URL permitida en `network_security_config.xml` de debug |
@@ -502,14 +519,14 @@ Resultado de referencia: **12/12 verificaciones OK**.
 | Cambió la URL de Ngrok | Recompila el APK con la nueva URL |
 | `SDK location not found` | Abre el proyecto en Android Studio o crea `TeqRuta/local.properties` con `sdk.dir=...` |
 | `make` no existe en Windows | Usa PowerShell con `python run.py`, o instala WSL |
-| Error `chmod 0o600` en pytest | Limitación de Windows/NTFS; ejecuta las pruebas en WSL/Linux |
+| Error `chmod 0o600` en pytest | Ya no ocurre: la verificación de permisos POSIX se omite en Windows/NTFS |
 | La app funciona en emulador pero no en físico | El físico necesita una URL HTTPS pública, no `localhost` ni `10.0.2.2` |
 
 ---
 
 ## 12. Seguridad y buenas prácticas
 
-- No versionar `.env`, `local.properties`, `.venv/`, `.tools/`, `.run/` ni bases SQLite.
+- No versionar `.env`, `local.properties`, `.venv/`, `.tools/`, `.run/` ni datos/volúmenes de PostgreSQL.
 - Mantener Flask en `127.0.0.1` y publicar solo mediante Ngrok, Nginx u otro proxy HTTPS.
 - Usar `SEED_DEMO_USERS=false` en producción.
 - Rotar `NGROK_AUTHTOKEN` si se filtra.

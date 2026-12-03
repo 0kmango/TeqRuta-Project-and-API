@@ -1,7 +1,9 @@
 package com.teqmed.teqruta.data.network
 
 import com.teqmed.teqruta.data.network.dto.DestinoDto
+import com.teqmed.teqruta.data.network.dto.NuevoVehiculoDto
 import com.teqmed.teqruta.data.network.dto.TarifaCombustibleDto
+import com.teqmed.teqruta.data.network.dto.VehiculoDto
 import com.teqmed.teqruta.data.network.dto.ViajeDto
 
 /**
@@ -32,4 +34,20 @@ class StubTeqRutaApi : TeqRutaApi {
 
     override suspend fun subirViajes(viajes: List<ViajeDto>): Result<List<String>> =
         Result.success(emptyList())
+
+    override suspend fun obtenerVehiculos(): Result<List<VehiculoDto>> =
+        Result.success(emptyList())
+
+    override suspend fun crearVehiculo(nuevo: NuevoVehiculoDto): Result<VehiculoDto> =
+        Result.success(
+            VehiculoDto(
+                id = 0L,
+                patente = nuevo.patente,
+                modelo = nuevo.modelo,
+                rendimiento = nuevo.rendimiento,
+                kilometrajeActual = nuevo.kilometrajeActual,
+                tecnicoEmail = nuevo.tecnicoEmail,
+                activo = true
+            )
+        )
 }

@@ -8,12 +8,15 @@ import com.teqmed.teqruta.data.network.dto.ApiEnvelope
 import com.teqmed.teqruta.data.network.dto.DestinoWire
 import com.teqmed.teqruta.data.network.dto.LoginDataWire
 import com.teqmed.teqruta.data.network.dto.LoginRequestWire
+import com.teqmed.teqruta.data.network.dto.NuevoVehiculoDto
 import com.teqmed.teqruta.data.network.dto.SyncRechazoWire
 import com.teqmed.teqruta.data.network.dto.SyncRequestWire
 import com.teqmed.teqruta.data.network.dto.SyncResponseWire
 import com.teqmed.teqruta.data.network.dto.SyncViajeWire
 import com.teqmed.teqruta.data.network.dto.TarifaWire
 import com.teqmed.teqruta.data.network.dto.UserWire
+import com.teqmed.teqruta.data.network.dto.VehiculoRequestWire
+import com.teqmed.teqruta.data.network.dto.VehiculoWire
 import com.teqmed.teqruta.data.network.dto.ViajeDto
 import com.teqmed.teqruta.data.repository.LoginResult
 import com.teqmed.teqruta.data.repository.RetrofitAuthRepository
@@ -38,12 +41,22 @@ private class FakeTeqRutaService : TeqRutaService {
     )
     var sync: Response<ApiEnvelope<SyncResponseWire>> = Response.success(ApiEnvelope(SyncResponseWire()))
     var ultimoBody: SyncRequestWire? = null
+    var vehiculos: Response<ApiEnvelope<List<VehiculoWire>>> = Response.success(ApiEnvelope(emptyList()))
+    var vehiculoCreado: Response<ApiEnvelope<VehiculoWire>> = Response.success(
+        ApiEnvelope(VehiculoWire(patente = "AB-1234", modelo = "Test", rendimiento = 10.0, kilometrajeActual = 0))
+    )
+    var ultimoVehiculoBody: VehiculoRequestWire? = null
 
     override suspend fun obtenerDestinos() = destinos
     override suspend fun obtenerTarifa() = tarifa
     override suspend fun sincronizar(body: SyncRequestWire): Response<ApiEnvelope<SyncResponseWire>> {
         ultimoBody = body
         return sync
+    }
+    override suspend fun obtenerVehiculos() = vehiculos
+    override suspend fun crearVehiculo(body: VehiculoRequestWire): Response<ApiEnvelope<VehiculoWire>> {
+        ultimoVehiculoBody = body
+        return vehiculoCreado
     }
 }
 
@@ -177,6 +190,52 @@ class ApiIntegrationTest {
         assertEquals(315.0, destinos[0].distanciaOficialKm, 0.0)
         assertEquals(1581.0, tarifa.precioPorLitro, 0.0)
         assertEquals("CNE", tarifa.fuente)
+    }
+
+    @Test
+    fun retrofitMapeaFlotaYCreaVehiculoConLaPatenteCorrecta() = runTest {
+        val service = FakeTeqRutaService().apply {
+            vehiculos = Response.success(
+                ApiEnvelope(
+                    listOf(
+                        VehiculoWire(
+                            id = 3,
+                            patente = "HK-8932",
+                            modelo = "Toyota Hilux",
+                            rendimiento = 11.5,
+                            kilometrajeActual = 84210,
+                            tecnicoEmail = "tecnico@teqmed.cl",
+                            activo = true
+                        )
+                    )
+                )
+            )
+            vehiculoCreado = Response.success(
+                ApiEnvelope(
+                    VehiculoWire(
+                        id = 4,
+                        patente = "AB-1234",
+                        modelo = "Nissan",
+                        rendimiento = 9.5,
+                        kilometrajeActual = 100,
+                        activo = true
+                    )
+                )
+            )
+        }
+        val api = RetrofitTeqRutaApi(service)
+
+        val flota = api.obtenerVehiculos().getOrThrow()
+        assertEquals(1, flota.size)
+        assertEquals("HK-8932", flota[0].patente)
+        assertEquals(84210, flota[0].kilometrajeActual)
+        assertEquals(11.5, flota[0].rendimiento, 0.0)
+
+        val creado = api.crearVehiculo(
+            NuevoVehiculoDto("AB-1234", "Nissan", 9.5, 100, "tecnico@teqmed.cl")
+        ).getOrThrow()
+        assertEquals("AB-1234", creado.patente)
+        assertEquals("AB-1234", service.ultimoVehiculoBody?.patente)
     }
 
     @Test

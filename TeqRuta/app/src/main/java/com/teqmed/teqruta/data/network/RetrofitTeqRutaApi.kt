@@ -3,11 +3,16 @@ package com.teqmed.teqruta.data.network
 import com.teqmed.teqruta.data.network.dto.ApiEnvelope
 import com.teqmed.teqruta.data.network.dto.DestinoDto
 import com.teqmed.teqruta.data.network.dto.DestinoWire
+import com.teqmed.teqruta.data.network.dto.NuevoVehiculoDto
 import com.teqmed.teqruta.data.network.dto.SyncRequestWire
 import com.teqmed.teqruta.data.network.dto.SyncResponseWire
 import com.teqmed.teqruta.data.network.dto.TarifaCombustibleDto
 import com.teqmed.teqruta.data.network.dto.TarifaWire
+import com.teqmed.teqruta.data.network.dto.VehiculoDto
+import com.teqmed.teqruta.data.network.dto.VehiculoRequestWire
+import com.teqmed.teqruta.data.network.dto.VehiculoWire
 import com.teqmed.teqruta.data.network.dto.ViajeDto
+import com.teqmed.teqruta.data.network.dto.toVehiculoDto
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -23,6 +28,12 @@ internal interface TeqRutaService {
 
     @POST("api/viajes/sync")
     suspend fun sincronizar(@Body body: SyncRequestWire): Response<ApiEnvelope<SyncResponseWire>>
+
+    @GET("api/mantenedores/vehiculos")
+    suspend fun obtenerVehiculos(): Response<ApiEnvelope<List<VehiculoWire>>>
+
+    @POST("api/mantenedores/vehiculos")
+    suspend fun crearVehiculo(@Body body: VehiculoRequestWire): Response<ApiEnvelope<VehiculoWire>>
 }
 
 /** Implementación real del contrato contra la API TeqRuta. */
@@ -96,5 +107,40 @@ class RetrofitTeqRutaApi internal constructor(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    override suspend fun obtenerVehiculos(): Result<List<VehiculoDto>> = try {
+        val response = service.obtenerVehiculos()
+        if (!response.isSuccessful) {
+            Result.failure(IllegalStateException(ApiErrorParser.message(response)))
+        } else {
+            Result.success((response.body()?.data ?: emptyList()).map { it.toVehiculoDto() })
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    override suspend fun crearVehiculo(nuevo: NuevoVehiculoDto): Result<VehiculoDto> = try {
+        val response = service.crearVehiculo(
+            VehiculoRequestWire(
+                patente = nuevo.patente,
+                modelo = nuevo.modelo,
+                rendimiento = nuevo.rendimiento,
+                kilometrajeActual = nuevo.kilometrajeActual,
+                tecnicoEmail = nuevo.tecnicoEmail
+            )
+        )
+        if (!response.isSuccessful) {
+            Result.failure(IllegalStateException(ApiErrorParser.message(response)))
+        } else {
+            val creado = response.body()?.data
+            if (creado == null) {
+                Result.failure(IllegalStateException("El servidor no devolvió el vehículo creado"))
+            } else {
+                Result.success(creado.toVehiculoDto())
+            }
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 }

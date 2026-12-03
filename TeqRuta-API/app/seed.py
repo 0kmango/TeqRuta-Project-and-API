@@ -1,4 +1,13 @@
-"""Datos iniciales para desarrollo y demostración académica."""
+"""Datos iniciales para desarrollo y demostración académica.
+
+Por defecto la API solo crea los **usuarios base** (técnico, jefe, gerencia y
+admin). La flota, los destinos y la tarifa base quedan **vacíos** para cargarlos
+manualmente desde la app Android o el panel ``/admin`` (requisito del proyecto:
+empezar sin datos de catálogo).
+
+Si necesitas el catálogo demo para alguna demostración, define
+``SEED_DEMO_CATALOGOS=true`` en el entorno.
+"""
 
 from __future__ import annotations
 
@@ -105,7 +114,12 @@ DEMO_DESTINATIONS = [
 
 
 def seed_database(app) -> None:
-    """Crea usuarios, flota, destinos y una tarifa base si no existen."""
+    """Crea los usuarios base y, opcionalmente, el catálogo demo si no existen.
+
+    Los usuarios se crean siempre que ``SEED_DEMO_USERS`` esté activo. La flota,
+    los destinos y la tarifa base solo se siembran si ``SEED_DEMO_CATALOGOS``
+    está activo; por defecto el catálogo arranca vacío para cargarse a mano.
+    """
 
     with app.app_context():
         changed = False
@@ -125,33 +139,34 @@ def seed_database(app) -> None:
                 )
                 changed = True
 
-        for item in DEMO_VEHICLES:
-            if Vehicle.query.filter_by(patente=item["patente"]).first() is None:
-                db.session.add(Vehicle(**item, activo=True))
-                changed = True
+        if app.config.get("SEED_DEMO_CATALOGOS"):
+            for item in DEMO_VEHICLES:
+                if Vehicle.query.filter_by(patente=item["patente"]).first() is None:
+                    db.session.add(Vehicle(**item, activo=True))
+                    changed = True
 
-        for item in DEMO_DESTINATIONS:
-            if Destination.query.filter_by(nombre=item["nombre"]).first() is None:
-                db.session.add(Destination(**item, activo=True))
-                changed = True
+            for item in DEMO_DESTINATIONS:
+                if Destination.query.filter_by(nombre=item["nombre"]).first() is None:
+                    db.session.add(Destination(**item, activo=True))
+                    changed = True
 
-        combustible = app.config["COSTO_COMBUSTIBLE_TIPO"]
-        if Tariff.query.filter_by(combustible=combustible, activa=True).first() is None:
-            # Marca una fecha antigua para que el servicio externo la refresque
-            # en el primer cálculo (RF12), manteniendo un valor válido offline.
-            db.session.add(
-                Tariff(
-                    combustible=combustible,
-                    precio_litro=app.config["FUEL_DEFAULT_PRICE"],
-                    moneda="CLP",
-                    origen="FALLBACK",
-                    fuente="Valor inicial (sin conexión)",
-                    vigente_desde=datetime(2000, 1, 1),
-                    activa=True,
-                    detalle="Tarifa base hasta la primera consulta a la fuente pública",
+            combustible = app.config["COSTO_COMBUSTIBLE_TIPO"]
+            if Tariff.query.filter_by(combustible=combustible, activa=True).first() is None:
+                # Marca una fecha antigua para que el servicio externo la refresque
+                # en el primer cálculo (RF12), manteniendo un valor válido offline.
+                db.session.add(
+                    Tariff(
+                        combustible=combustible,
+                        precio_litro=app.config["FUEL_DEFAULT_PRICE"],
+                        moneda="CLP",
+                        origen="FALLBACK",
+                        fuente="Valor inicial (sin conexión)",
+                        vigente_desde=datetime(2000, 1, 1),
+                        activa=True,
+                        detalle="Tarifa base hasta la primera consulta a la fuente pública",
+                    )
                 )
-            )
-            changed = True
+                changed = True
 
         if changed:
             db.session.commit()

@@ -4,7 +4,9 @@ import com.teqmed.teqruta.data.SessionManager
 import com.teqmed.teqruta.data.network.ApiConfig
 import com.teqmed.teqruta.data.network.TeqRutaApi
 import com.teqmed.teqruta.data.network.dto.DestinoDto
+import com.teqmed.teqruta.data.network.dto.NuevoVehiculoDto
 import com.teqmed.teqruta.data.network.dto.TarifaCombustibleDto
+import com.teqmed.teqruta.data.network.dto.VehiculoDto
 import com.teqmed.teqruta.data.network.dto.toDto
 import com.teqmed.teqruta.model.Viaje
 import com.teqmed.teqruta.model.ViajeDao
@@ -69,4 +71,11 @@ class ViajeRepository(
 
     suspend fun obtenerTarifaCombustible(): Result<TarifaCombustibleDto> =
         api.obtenerTarifaCombustible()
+
+    /** Flota disponible en el servidor (fuente de verdad de vehículos). */
+    suspend fun obtenerVehiculos(): Result<List<VehiculoDto>> = api.obtenerVehiculos()
+
+    /** Registra un vehículo en el servidor; requiere una sesión de administrador. */
+    suspend fun crearVehiculo(nuevo: NuevoVehiculoDto): Result<VehiculoDto> =
+        api.crearVehiculo(nuevo)
 }

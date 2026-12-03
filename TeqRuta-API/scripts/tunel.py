@@ -280,7 +280,8 @@ def iniciar_flask(host: str, port: int) -> subprocess.Popen | None:
         )
     _guardar_pid(FLASK_PID, proceso.pid)
 
-    ok, detalle = esperar_health(f"http://{host}:{port}", timeout=25)
+    # Margen amplio: la primera vez el arranque descarga PostgreSQL portable.
+    ok, detalle = esperar_health(f"http://{host}:{port}", timeout=180)
     if not ok:
         detener_pid(FLASK_PID)
         raise RuntimeError(

@@ -54,6 +54,26 @@ data class TarifaWire(
     val activa: Boolean? = null
 )
 
+data class VehiculoWire(
+    val id: Long? = null,
+    val patente: String,
+    val modelo: String,
+    val rendimiento: Double? = null,
+    val rendimientoKmL: Double? = null,
+    val kilometrajeActual: Int? = null,
+    val tecnicoEmail: String? = null,
+    val activo: Boolean? = null
+)
+
+data class VehiculoRequestWire(
+    val patente: String,
+    val modelo: String,
+    val rendimiento: Double,
+    val kilometrajeActual: Int,
+    val tecnicoEmail: String? = null,
+    val activo: Boolean = true
+)
+
 // ---------------- Sync de viajes ----------------
 
 data class SyncRequestWire(val viajes: List<ViajeDto>)

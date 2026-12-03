@@ -1,4 +1,5 @@
-# Dependencias de producción: servidor WSGI y driver PostgreSQL.
+# Dependencias de producción: servidor WSGI.
+# El driver PostgreSQL (psycopg) ya viene en requirements.txt porque PostgreSQL
+# es el motor por defecto también en desarrollo.
 -r requirements.txt
 gunicorn>=23.0,<28.0
-psycopg[binary]>=3.1,<4.0

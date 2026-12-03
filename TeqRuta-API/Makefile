@@ -1,9 +1,11 @@
 # Atajos de desarrollo y despliegue para TeqRuta API.
 PYTHON ?= .venv/bin/python
 COMPOSE ?= docker compose --env-file .env.production
-TEST_DATABASE_URL ?= postgresql+psycopg://teqruta:teqruta@127.0.0.1:5432/teqruta_test
+# Las pruebas contra PostgreSQL usan el puerto 5433 (no el 5432 estándar).
+TEST_DATABASE_URL ?= postgresql+psycopg://teqruta:teqruta@127.0.0.1:5433/teqruta_test
 
-.PHONY: help setup venv test test-postgres instalar-ngrok publicar estado smoke \
+.PHONY: help setup venv test test-postgres db-postgres db-postgres-stop \
+	db-portable db-detener instalar-ngrok publicar estado smoke \
 	smoke-local detener prod-env prod-cert prod-config prod-build prod-up \
 	prod-down prod-restart prod-logs prod-ps prod-init prod-admin
 
@@ -11,8 +13,11 @@ help:
 	@echo "Desarrollo"
 	@echo "  make setup         Prepara .venv, dependencias, Ngrok y .env"
 	@echo "  make venv          Solo crea .venv e instala dependencias"
+	@echo "  make db-portable   Descarga y levanta PostgreSQL portable (sin Docker)"
+	@echo "  make db-detener    Detiene el PostgreSQL portable"
+	@echo "  make db-postgres   Alternativa: PostgreSQL en Docker (puerto 5433)"
 	@echo "  make test          Ejecuta pytest con SQLite en memoria"
-	@echo "  make test-postgres Ejecuta pytest contra PostgreSQL (TEST_DATABASE_URL)"
+	@echo "  make test-postgres Ejecuta pytest contra PostgreSQL (TEST_DATABASE_URL, puerto 5433)"
 	@echo "  make instalar-ngrok Descarga el agente Ngrok en .tools/"
 	@echo "  make publicar      Levanta Flask + túnel HTTPS y actualiza la app Android"
 	@echo "  make estado        Muestra URL pública, PIDs y puerto oculto"
@@ -62,6 +67,28 @@ test: .venv/.instalado
 
 test-postgres: .venv/.instalado
 	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" $(PYTHON) -m pytest
+
+# PostgreSQL **portable** (sin Docker): descarga el motor una vez y lo arranca en
+# el puerto configurado. Es lo mismo que hace `python run.py` automáticamente.
+db-portable: .venv/.instalado
+	$(PYTHON) -c "from app.db_autostart import asegurar_postgres; print('PostgreSQL listo en', asegurar_postgres())"
+
+db-detener: .venv/.instalado
+	$(PYTHON) -c "from pathlib import Path; from app import pg_portable as p; p.detener_proyecto(Path('.'))"
+
+# PostgreSQL local para desarrollo sobre Docker, en el puerto 5433 del host.
+# La API crea la base `teqruta` automáticamente si no existe.
+db-postgres:
+	@docker rm -f teqruta-postgres >/dev/null 2>&1 || true
+	docker run -d --name teqruta-postgres \
+		-e POSTGRES_USER=teqruta \
+		-e POSTGRES_PASSWORD=teqruta \
+		-e POSTGRES_DB=teqruta \
+		-p 5433:5432 postgres:16-alpine
+	@echo "[db] PostgreSQL listo en 127.0.0.1:5433 (usuario/clave: teqruta)"
+
+db-postgres-stop:
+	@docker rm -f teqruta-postgres >/dev/null 2>&1 && echo "[db] PostgreSQL detenido." || echo "[db] No estaba corriendo."
 
 instalar-ngrok:
 	bash scripts/instalar_ngrok.sh

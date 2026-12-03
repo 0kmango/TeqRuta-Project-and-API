@@ -36,11 +36,10 @@
   </div>
 </div>
 
-<div class="grid-2">
-  <div class="card">
-    <div class="card-head">
-      <div>
-        <h2>Últimos viajes</h2>
+<div class="card" style="margin-bottom:18px;">
+  <div class="card-head">
+    <div>
+      <h2>Últimos viajes</h2>
         <p>Registros sincronizados desde la app Android.</p>
       </div>
       <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.viajes') }}">Ver todos</a>
@@ -76,16 +75,16 @@
     {% else %}
     <div class="empty"><strong>Sin viajes todavía</strong>Cuando la app sincronice un viaje aparecerá aquí.</div>
     {% endif %}
-  </div>
+</div>
 
-  <div class="stack">
-    <div class="card">
-      <div class="card-head">
-        <div>
-          <h2>Mes en curso</h2>
-          <p>Viajes aprobados y costo acumulado.</p>
-        </div>
+<div class="grid-2">
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h2>Mes en curso</h2>
+        <p>Viajes aprobados y costo acumulado.</p>
       </div>
+    </div>
       <div class="card-pad">
         <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:0;">
           <div class="stat" style="box-shadow:none;padding:12px;">
@@ -106,6 +105,7 @@
       </div>
     </div>
 
+  <div class="stack">
     <div class="card">
       <div class="card-head">
         <div>
@@ -120,7 +120,7 @@
           <div class="bar-row">
             <div>
               <div class="small"><strong>{{ fila.grupo }}</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:{{ fila.pct }}%;"></div></div>
+              <div class="bar-track"><div class="bar-fill" data-pct="{{ fila.pct }}"></div></div>
             </div>
             <div class="num small">{{ fila.costoTotal | clp }}</div>
           </div>
@@ -172,4 +172,13 @@
     </div>
   </div>
 </div>
+
+<script>
+  // El ancho de las barras se aplica aquí (y no con Jinja dentro de `style=`)
+  // porque el linter CSS no entiende las expresiones de Jinja y marcaba errores.
+  document.querySelectorAll(".bar-fill[data-pct]").forEach(function (el) {
+    var pct = Math.max(0, Math.min(100, parseFloat(el.dataset.pct) || 0));
+    el.style.width = pct + "%";
+  });
+</script>
 {% endblock %}

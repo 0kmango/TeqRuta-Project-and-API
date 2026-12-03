@@ -13,6 +13,7 @@ from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import Config
+from .db_bootstrap import ensure_postgres_database
 from .errors import register_error_handlers
 from .extensions import cors, db
 from .observability import init_sentry
@@ -72,11 +73,28 @@ def create_app(config_object=None) -> Flask:
 
     with app.app_context():
         if app.config.get("AUTO_CREATE_DB", True):
-            db.create_all()
-            if app.config.get("SEED_DEMO_USERS"):
-                seed_database(app)
+            _inicializar_base(app)
 
     return app
+
+
+def _inicializar_base(app: Flask) -> None:
+    """Crea la base PostgreSQL (si falta) y las tablas; siembra los datos base."""
+
+    database_url = app.config["SQLALCHEMY_DATABASE_URI"]
+    try:
+        ensure_postgres_database(database_url)
+        db.create_all()
+    except Exception as exc:  # noqa: BLE001 - se re-lanza con una guía accionable
+        raise RuntimeError(
+            "No se pudo preparar la base de datos al iniciar la API.\n"
+            f"  DATABASE_URL = {database_url}\n"
+            "  Revisa que PostgreSQL esté corriendo y que usuario/clave/puerto existan.\n"
+            "  Sugerencia: `make db-postgres` levanta uno local en el puerto 5433."
+        ) from exc
+
+    if app.config.get("SEED_DEMO_USERS"):
+        seed_database(app)
 
 
 def register_blueprints(app: Flask) -> None:
@@ -100,8 +118,9 @@ def register_cli(app: Flask) -> None:
 
     @app.cli.command("init-db")
     def init_db_command() -> None:
-        """Crea las tablas y, si está activo, carga los datos demo."""
+        """Crea la base (PostgreSQL) y las tablas; carga demo si está activo."""
 
+        ensure_postgres_database(app.config["SQLALCHEMY_DATABASE_URI"])
         db.create_all()
         if app.config.get("SEED_DEMO_USERS"):
             seed_database(app)

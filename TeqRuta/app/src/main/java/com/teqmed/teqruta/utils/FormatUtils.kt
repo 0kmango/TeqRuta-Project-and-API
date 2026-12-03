@@ -27,6 +27,12 @@ object FormatUtils {
         return formatter.format(number)
     }
 
+    /** Formatea un decimal con separador de miles chileno (ej. 11,5). */
+    fun formatDecimal(number: Double): String {
+        val formatter = DecimalFormat("#,##0.#", currencySymbols)
+        return formatter.format(number)
+    }
+
     fun formatDateTime(timestamp: Long): String {
         if (timestamp <= 0L) return "Fecha no registrada"
         val sdf = SimpleDateFormat("dd 'de' MMMM yyyy, HH:mm 'hrs'", spanishLocale)

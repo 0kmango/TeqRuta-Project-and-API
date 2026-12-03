@@ -10,6 +10,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from sqlalchemy.engine import make_url
+
 try:  # python-dotenv es parte de requirements; el fallback mantiene el API usable sin él.
     from dotenv import load_dotenv
 
@@ -35,6 +37,30 @@ def normalize_database_url(url: str) -> str:
     if value.startswith("postgresql://"):
         return "postgresql+psycopg://" + value.removeprefix("postgresql://")
     return value
+
+
+# Base de datos por defecto: **PostgreSQL** en el puerto **5433** (no el 5432
+# estándar) para evitar conflictos con una instancia local y con redes
+# académicas donde algunos puertos están restringidos.
+DEFAULT_DATABASE_URL = "postgresql+psycopg://teqruta:teqruta@127.0.0.1:5433/teqruta"
+
+
+def build_database_url() -> str:
+    """Resuelve la URL de la base de datos.
+
+    Prioridad: ``DATABASE_URL``; si no existe, ``DEFAULT_DATABASE_URL``
+    (PostgreSQL en el puerto 5433). La variable ``POSTGRES_PORT`` (o
+    ``DB_PORT``) permite cambiar solo el puerto sin reescribir toda la URL.
+    """
+
+    url = normalize_database_url(os.getenv("DATABASE_URL") or DEFAULT_DATABASE_URL)
+    port = (os.getenv("POSTGRES_PORT") or os.getenv("DB_PORT") or "").strip()
+    if port and url.startswith("postgresql"):
+        try:
+            return make_url(url).set(port=int(port)).render_as_string(hide_password=False)
+        except (ValueError, TypeError):
+            return url
+    return url
 
 
 def _engine_options(database_url: str) -> dict:
@@ -78,13 +104,21 @@ class Config:
     # Límite de cuerpo: suficiente para fotos comprimidas o cargas administrativas.
     MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH_MB", "16")) * 1024 * 1024
 
-    SQLALCHEMY_DATABASE_URI = normalize_database_url(
-        os.getenv("DATABASE_URL", "sqlite:///teqruta.db")
+    # PostgreSQL por defecto (puerto 5433). Al iniciar, `create_app` verifica que
+    # la base exista y la crea si falta (ver `ensure_postgres_database`).
+    SQLALCHEMY_DATABASE_URI = build_database_url()
+    POSTGRES_PORT = int(
+        (os.getenv("POSTGRES_PORT") or os.getenv("DB_PORT") or "5433").strip() or "5433"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options(SQLALCHEMY_DATABASE_URI)
     AUTO_CREATE_DB = _bool("AUTO_CREATE_DB", True)
+    # Solo se crean los usuarios base (técnico/jefe/gerencia/admin).
     SEED_DEMO_USERS = _bool("SEED_DEMO_USERS", True)
+    # La flota, los destinos y la tarifa base NO se siembran por defecto: la idea
+    # es que la API arranque con esos datos vacíos y se carguen manualmente
+    # (app Android o panel /admin). Define SEED_DEMO_CATALOGOS=true para demo.
+    SEED_DEMO_CATALOGOS = _bool("SEED_DEMO_CATALOGOS", False)
 
     CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")
     PREFERRED_URL_SCHEME = os.getenv("PREFERRED_URL_SCHEME", "https")
@@ -133,6 +167,9 @@ class TestingConfig(Config):
     )
     FUEL_PRICE_URL = ""
     SEED_DEMO_USERS = True
+    # Las pruebas dependen del catálogo demo (flota y destinos) para verificar el
+    # motor de cálculo y el listado de destinos; aquí sí se siembra.
+    SEED_DEMO_CATALOGOS = True
     AUTO_CREATE_DB = True
     JWT_SECRET_KEY = "testing-jwt-secret-sufficiently-long-1234567890"
     SECRET_KEY = "testing-secret"

@@ -56,6 +56,44 @@ def test_sync_rechaza_datos_invalidos_y_viajes_ajenos(client, tokens):
     assert len(data["rechazados"]) == 2
 
 
+def test_sync_acepta_un_unico_viaje_como_objeto(client, tokens):
+    """El endpoint /sync también acepta un solo viaje (objeto) en vez del array."""
+
+    single = make_viaje(uuid="44444444-4444-4444-8444-444444444444")
+    response = client.post("/api/viajes/sync", json=single, headers=auth(tokens["tecnico"]))
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json()["data"]["resumen"]["insertados"] == 1
+
+
+def test_sync_acepta_array_directo(client, tokens):
+    """El endpoint /sync también acepta un array plano de viajes."""
+
+    payload = [make_viaje(uuid="55555555-5555-4555-8555-555555555555")]
+    response = client.post("/api/viajes/sync", json=payload, headers=auth(tokens["tecnico"]))
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json()["data"]["resumen"]["insertados"] == 1
+
+
+def test_sync_actualiza_kilometraje_del_vehiculo(client, tokens):
+    """Al sincronizar, el odómetro del vehículo se adelanta si el viaje lo supera."""
+
+    # El catálogo demo (SEED_DEMO_CATALOGOS en testing) crea HK-8932 con 84210 km.
+    viaje = make_viaje(
+        uuid="66666666-6666-4666-8666-666666666666",
+        odometroInicio=85000,
+        odometroFin=85120,
+    )
+    response = client.post(
+        "/api/viajes/sync", json={"viajes": [viaje]}, headers=auth(tokens["tecnico"])
+    )
+    assert response.status_code == 200
+
+    vehiculo = client.get(
+        "/api/mantenedores/vehiculos/HK-8932", headers=auth(tokens["jefe"])
+    ).get_json()["data"]
+    assert vehiculo["kilometrajeActual"] == 85120
+
+
 def test_listado_filtrado_por_rol_y_estado(client, tokens):
     client.post(
         "/api/viajes/sync",

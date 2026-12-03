@@ -9,6 +9,8 @@ import com.teqmed.teqruta.TeqRutaApp
 import com.teqmed.teqruta.data.AppDatabase
 import com.teqmed.teqruta.data.SessionManager
 import com.teqmed.teqruta.data.network.ApiConfig
+import com.teqmed.teqruta.data.network.dto.NuevoVehiculoDto
+import com.teqmed.teqruta.data.network.dto.VehiculoDto
 import com.teqmed.teqruta.data.repository.ViajeRepository
 import com.teqmed.teqruta.model.Viaje
 import com.teqmed.teqruta.utils.LocationHelper
@@ -16,6 +18,7 @@ import com.teqmed.teqruta.utils.ValidationUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 enum class TripState {
@@ -106,61 +109,20 @@ class ViajeViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList()
         )
 
-    init {
-        // Pre-populate seed data if database is empty
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            viajeDao.getAllViajes().firstOrNull()?.let { list ->
-                if (list.isEmpty()) {
-                    seedInitialData()
-                }
-            }
-        }
-    }
+    // La base Room arranca vacía: no se cargan viajes de ejemplo. Los viajes se
+    // crean al registrar traslados en la app; el catálogo (flota, destinos y
+    // tarifas) se administra en el backend y se carga manualmente.
 
-    private suspend fun seedInitialData() {
-        val sample1 = Viaje(
-            rutaSeleccionada = "Chillán - Los Ángeles (Hospital Clínico)",
-            odometroInicio = 10500,
-            fotoOdometroInicio = "sample1_start",
-            odometroFin = 10620,
-            fotoOdometroFin = "sample1_end",
-            totalMontoPeajes = 4500.0,
-            fotosPeajes = "peaje1.jpg",
-            horaInicio = System.currentTimeMillis() - 86400000,
-            horaFin = System.currentTimeMillis() - 80000000,
-            eventosExtra = "Carga combustible 20L",
-            latitudInicio = -36.6067,
-            longitudInicio = -72.1034,
-            latitudFin = -37.4697,
-            longitudFin = -72.3537,
-            tecnicoEmail = "tecnico@teqmed.cl",
-            vehiculoPatente = "HK-8932",
-            sincronizado = true,
-            estadoAprobacion = "APROBADO"
-        )
-        val sample2 = Viaje(
-            rutaSeleccionada = "Santiago - Rancagua (Clínica El Salud)",
-            odometroInicio = 15200,
-            fotoOdometroInicio = "sample2_start",
-            odometroFin = 15290,
-            fotoOdometroFin = "sample2_end",
-            totalMontoPeajes = 2900.0,
-            fotosPeajes = "peaje2.jpg",
-            horaInicio = System.currentTimeMillis() - 43200000,
-            horaFin = System.currentTimeMillis() - 36000000,
-            eventosExtra = "Tráfico pesado en peaje Angostura",
-            latitudInicio = -33.4489,
-            longitudInicio = -70.6693,
-            latitudFin = -34.1708,
-            longitudFin = -70.7444,
-            tecnicoEmail = "tecnico@teqmed.cl",
-            vehiculoPatente = "HK-8932",
-            sincronizado = false,
-            estadoAprobacion = "PENDIENTE"
-        )
-        viajeDao.insertViaje(sample1)
-        viajeDao.insertViaje(sample2)
-    }
+    // --- Flota (administración, respaldada por el backend) ---
+
+    private val _vehiculos = MutableStateFlow<List<VehiculoDto>>(emptyList())
+    val vehiculos: StateFlow<List<VehiculoDto>> = _vehiculos
+
+    private val _vehiculosCargando = MutableStateFlow(false)
+    val vehiculosCargando: StateFlow<Boolean> = _vehiculosCargando
+
+    private val _vehiculosError = MutableStateFlow<String?>(null)
+    val vehiculosError: StateFlow<String?> = _vehiculosError
 
     // Input handlers with real-time validation
     fun onRutaChange(ruta: String) { _rutaSeleccionada.value = ruta }
@@ -331,6 +293,46 @@ class ViajeViewModel(application: Application) : AndroidViewModel(application) {
     fun sincronizarPendientes() {
         viewModelScope.launch(Dispatchers.IO) {
             viajeRepository.sincronizarPendientes()
+        }
+    }
+
+    /** Carga la flota desde el backend (fuente de verdad de vehículos). */
+    fun cargarVehiculos() {
+        viewModelScope.launch {
+            _vehiculosCargando.value = true
+            _vehiculosError.value = null
+            val resultado = withContext(Dispatchers.IO) { viajeRepository.obtenerVehiculos() }
+            resultado
+                .onSuccess { _vehiculos.value = it.sortedBy { vehiculo -> vehiculo.patente } }
+                .onFailure { _vehiculosError.value = it.message ?: "No se pudo cargar la flota" }
+            _vehiculosCargando.value = false
+        }
+    }
+
+    /** Crea un vehículo en el backend y refresca la lista local al terminar. */
+    fun crearVehiculo(
+        patente: String,
+        modelo: String,
+        rendimiento: Double,
+        kilometrajeActual: Int,
+        tecnicoEmail: String?,
+        onResult: (Result<VehiculoDto>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val nuevo = NuevoVehiculoDto(
+                patente = patente.trim().uppercase(),
+                modelo = modelo.trim(),
+                rendimiento = rendimiento,
+                kilometrajeActual = kilometrajeActual,
+                tecnicoEmail = tecnicoEmail?.trim()?.takeIf { it.isNotBlank() }
+            )
+            val resultado = withContext(Dispatchers.IO) { viajeRepository.crearVehiculo(nuevo) }
+            resultado.onSuccess { creado ->
+                _vehiculos.value = (_vehiculos.value + creado)
+                    .distinctBy { it.patente }
+                    .sortedBy { it.patente }
+            }
+            onResult(resultado)
         }
     }
 }

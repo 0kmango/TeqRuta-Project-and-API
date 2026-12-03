@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 
 from scripts.preparar_env import crear_env
@@ -29,7 +30,9 @@ def test_crear_env_genera_secretos_y_copia_token(tmp_path):
     assert "cambia-este-secreto-jwt-en-produccion" not in texto
     assert "NGROK_AUTHTOKEN=token-demo" in texto
     assert "NGROK_DOMAIN=demo.ngrok-free.dev" in texto
-    assert stat.S_IMODE(destino.stat().st_mode) == 0o600
+    # Windows/NTFS no maneja permisos POSIX: `chmod(0o600)` no aplica ahí.
+    if os.name != "nt":
+        assert stat.S_IMODE(destino.stat().st_mode) == 0o600
 
 
 def test_crear_env_no_sobreescribe_uno_existente(tmp_path):

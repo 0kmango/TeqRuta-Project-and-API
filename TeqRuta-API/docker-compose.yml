@@ -5,8 +5,10 @@
 #   make prod-config                             # valida la configuración
 #   make prod-up                                 # levanta el stack
 #
-# Solo Nginx publica puertos (80/443). La API y PostgreSQL quedan en la red
-# interna y no son alcanzables desde el host.
+# Nginx publica 80/443. PostgreSQL se publica en el host en el puerto 5433
+# (no el 5432 estándar) para acceso externo/administración; internamente la API
+# lo alcanza por el puerto 5432 de la red Docker. La API crea la base y las
+# tablas al arrancar (AUTO_CREATE_DB=true).
 name: teqruta
 
 services:
@@ -17,6 +19,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-teqruta}
       POSTGRES_USER: ${POSTGRES_USER:-teqruta}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env.production}
+    ports:
+      # Puerto del host (5433 por defecto) -> 5432 del contenedor.
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -41,7 +46,7 @@ services:
       PORT: 8000
       TRUST_PROXY: "true"
       SESSION_COOKIE_SECURE: "true"
-      AUTO_CREATE_DB: "false"
+      AUTO_CREATE_DB: "true"
       SEED_DEMO_USERS: "false"
       GUNICORN_BIND: 0.0.0.0:8000
       FORWARDED_ALLOW_IPS: "*"
