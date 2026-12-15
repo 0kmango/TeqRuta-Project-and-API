@@ -15,11 +15,22 @@ con la API central cuando hay conexión.
 
 - Login real contra la API (`POST /api/auth/login`) con JWT y perfil por rol.
 - Rutas por rol: **técnico**, **jefe**, **gerencia** y **admin**.
-- Registro de viaje: destino, odómetro inicial/final, peajes y fotos de evidencia.
-- Persistencia local con **Room** y cola de viajes pendientes.
+- **Todos los catálogos vienen de la API**: destinos, vehículos y tarifa vigente en el
+  viaje; flota, destinos y tarifa en Administración; con caché offline (`CatalogCache`)
+  de respaldo para operar sin conexión.
+- Registro de viaje: destino, vehículo, odómetro inicial/final, peajes, bitácora y
+  fotos de evidencia.
+- Persistencia local con **Room** (solo caché offline del técnico) y cola de viajes
+  pendientes.
 - Sincronización idempotente por UUID (`POST /api/viajes/sync`), manual y periódica
-  mediante **WorkManager**.
-- Historial y estados de aprobación/observación.
+  mediante **WorkManager**; al finalizar el viaje la app sincroniza y muestra el estado
+  real (`SYNCED`/`PENDING`/`SYNCING`) con opción de reintentar.
+- **Jefatura** remota: `GET /api/viajes?estado=PENDIENTE` y aprobación/observación con
+  `PATCH /api/viajes/<uuid>/aprobacion` (observación obligatoria y validada).
+- **Gerencia** remota: `/api/reportes/mensual`, `/api/reportes/desviaciones` y
+  exportación del CSV real `/api/reportes/mensual.csv` con `Authorization: Bearer`.
+- **Administración** remota: alta de vehículos, alta de destinos y actualización de la
+  tarifa vigente contra la API.
 - Cálculo de costos y alertas de desviación resueltos en el servidor.
 - Captura de cámara y ubicación GPS para respaldar el registro.
 - URL del backend configurable sin recompilar código: Gradle, variable de entorno
@@ -34,7 +45,7 @@ con la API central cuando hay conexión.
 | Arquitectura | MVVM + contenedor manual de dependencias |
 | Persistencia | Room (SQLite) |
 | Red | Retrofit 2.11 + OkHttp 4.12 + Gson |
-| Sesión | JWT en `SessionManager` |
+| Sesión | JWT y perfil cifrados con Android Keystore AES/GCM (`SecureSessionStore`) |
 | Trabajo en segundo plano | WorkManager |
 | Observabilidad | Sentry Android 8.65 (opcional, vía `SENTRY_DSN`) |
 | Firma release | Keystore y credenciales fuera del repositorio (`~/.config/teqruta`) |
@@ -108,14 +119,13 @@ ejecuta la app en el emulador o dispositivo. También puedes instalar por CLI:
 ./gradlew :app:installDebug
 ```
 
-**Credenciales demo** (creadas por la API con `SEED_DEMO_USERS=true`):
-
-| Correo | Contraseña | Rol |
-|---|---|---|
-| `tecnico@teqmed.cl` | `tecnico123` | técnico |
-| `jefe@teqmed.cl` | `jefe123` | jefe |
-| `gerencia@teqmed.cl` | `gerencia123` | gerencia |
-| `admin@teqmed.cl` | `admin123` | admin |
+**Cuentas de acceso:** la app no incluye usuarios, contraseñas ni patentes demo. Las
+cuentas las crea la API: con `SEED_DEMO_USERS=true` **y** `SEED_DEMO_PASSWORD` (mínimo 8
+caracteres) se crean las cuentas base (`tecnico@teqmed.cl`, `jefe@teqmed.cl`,
+`gerencia@teqmed.cl`, `admin@teqmed.cl`) usando esa contraseña; sin ella no se crea
+ninguna. También puedes crear un administrador con
+`flask --app wsgi create-admin` y el resto de cuentas desde `/admin` o la app de
+Administración. La contraseña debe tener al menos 8 caracteres.
 
 Si los repositorios no quedaron como hermanos, publica indicando la ruta de esta app:
 
@@ -127,15 +137,19 @@ TEQRUTA_APP_DIR=/ruta/TeqRuta make publicar
 
 ## 6. Configuración de la URL del backend
 
-La URL se resuelve al configurar Gradle, en este orden:
+La URL explícita se resuelve al configurar Gradle, en este orden:
 
 1. `-PteqrutaApiBaseUrl=https://mi-dominio.ngrok-free.dev/`
 2. Variable de entorno `TEQRUTA_API_BASE_URL`
 3. `local.properties` → `teqrutaApiBaseUrl=...` (lo escribe `make publicar`)
-4. Fallback de desarrollo: `http://10.0.2.2:5000/` (API Flask en el host del emulador)
+4. **Modo automático** si no hay URL explícita: la app detecta el dispositivo en
+   tiempo de ejecución y usa `http://10.0.2.2:5000/` en el emulador Android o
+   `http://localhost:5000/` en un teléfono físico conectado por USB.
 
-`10.0.2.2` es el alias del host desde el emulador Android; no sirve en un teléfono
-físico ni expone el puerto a la red. Para un dispositivo real usa la URL HTTPS de Ngrok.
+`10.0.2.2` es el alias del host desde el emulador Android. Para un teléfono físico por
+USB ejecuta `adb reverse tcp:5000 tcp:5000` (la app usará `localhost:5000`); sin cable
+necesita una URL HTTPS explícita (Ngrok). En Android 17 (API 37) acepta el permiso de
+red local (`ACCESS_LOCAL_NETWORK`) que la app solicita al iniciar.
 
 La URL debe ser **HTTPS** y terminar en `/` (Gradle la normaliza). Comprueba el valor
 embebido en el APK con:
@@ -195,9 +209,26 @@ bash scripts/generar_keystore.sh
 ./gradlew :app:assembleRelease
 # Salida: app/build/outputs/apk/release/app-release.apk (firmado)
 
-# 3) Verifica la firma
+# 3) Verifica la firma (Linux/macOS)
 /opt/android-sdk/build-tools/*/apksigner verify --print-certs \
   app/build/outputs/apk/release/app-release.apk
+```
+
+En Windows (PowerShell) la verificación usa el `apksigner.bat` del SDK:
+
+```powershell
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs `
+  app\build\outputs\apk\release\app-release.apk
+```
+
+La URL de la API se inyecta al compilar. Sin argumentos el release queda en modo
+automático: `http://10.0.2.2:5000/` en emulador y `http://localhost:5000/` en teléfono
+físico por USB (con `adb reverse tcp:5000 tcp:5000`). Para un teléfono físico sin cable
+o distribución real compila con la URL HTTPS pública:
+
+```powershell
+.\gradlew.bat :app:assembleRelease -PteqrutaApiBaseUrl=https://mi-dominio.ngrok-free.dev/
 ```
 
 Gradle resuelve las credenciales en este orden:
@@ -239,11 +270,14 @@ Con el túnel activo, un emulador/dispositivo conectado y el APK de pruebas inst
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -e teqrutaLive 1 \
+  -e teqrutaEmail usuario@dominio.cl -e teqrutaPassword 'contraseña-segura' \
   com.teqmed.teqruta.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-La prueba usa el cliente real de la app para hacer login, leer los destinos y la tarifa.
-Sin `-e teqrutaLive 1` se omite, de modo que el repositorio no depende del túnel en CI.
+La prueba usa el cliente real de la app para hacer login, leer los destinos y la
+tarifa. Las credenciales se pasan por argumentos de instrumentación: no hay usuarios
+ni contraseñas escritos en el código. Sin `-e teqrutaLive 1` (o sin credenciales) se
+omite, de modo que el repositorio no depende del túnel en CI.
 
 ## 8. Backend, contrato y flujo offline-first
 
@@ -278,34 +312,51 @@ El contrato completo, endpoints, variables de entorno y despliegue están en el
 
 | Suite | Comando | Resultado de referencia |
 |---|---|---|
-| Unitarias Android | `./gradlew :app:testDebugUnitTest` | 10 tests, 0 fallos |
-| Instrumentadas Android | ver sección 7 | 2 tests, 0 fallos |
-| API (pytest) | `cd ../TeqRuta-API && make test` | 41 tests |
-| Smoke E2E público | `cd ../TeqRuta-API && make smoke` | 12/12 OK |
+| Unitarias Android | `./gradlew :app:testDebugUnitTest` | 20 tests, 0 fallos (5/5 `ExampleUnitTest` + 11/11 `ApiIntegrationTest` + 4/4 `ApiConfigTest`) |
+| Instrumentadas Android | ver sección 7 | 1 test (se ejecuta con `-e teqrutaLive 1` y credenciales por argumentos) |
+| API (pytest) | `cd ../TeqRuta-API && make test` | 65 tests, 0 fallos |
+| API contra PostgreSQL real | `TEST_DATABASE_URL=... pytest` | 65 tests, 0 fallos |
+| Smoke E2E | `cd ../TeqRuta-API && make smoke-local` / `make smoke` | 12/12 OK |
 
-Las unitarias usan servicios falsos y no requieren red. Las instrumentadas y el smoke
-validan el túnel HTTPS real.
+Las unitarias usan servicios falsos y no requieren red (también prueban los nuevos
+endpoints de destinos, tarifa, viajes/aprobación, reportes y CSV). Las instrumentadas
+y el smoke validan la API real; el smoke exige credenciales por variables de entorno
+(`TEQRUTA_SMOKE_*` o `SEED_DEMO_PASSWORD`) y no las incluye en el código.
 
 ## 10. Seguridad
 
-- `local.properties` y `.env` están fuera de Git; no subas tokens ni rutas personales.
+- `local.properties`, `.env`, keystores y `keystore.properties` están fuera de Git; no
+  subas tokens, contraseñas ni rutas personales.
+- **Sin credenciales ni datos demo en el código**: no hay usuarios, contraseñas,
+  patentes, correos ni nombres personales por defecto. La sesión se restaura solo con
+  un JWT vigente guardado de forma cifrada.
+- **Almacenamiento seguro de sesión:** `SecureSessionStore` cifra token y perfil con
+  una clave AES/GCM generada y guardada en Android Keystore; `SessionManager` expone
+  la API al resto de la app. Al cerrar sesión se notifica a `/api/auth/logout` y se
+  borra la sesión cifrada.
+- **`allowBackup=false`** y sin reglas de respaldo: el token y los datos no salen del
+  dispositivo por backups de Android.
+- **`network_security_config.xml`:** tráfico claro permitido únicamente hacia
+  `10.0.2.2`, `localhost` y `127.0.0.1` (desarrollo/emulador); cualquier otro host
+  exige HTTPS tanto en debug como en release.
+- Contraseñas de mínimo 8 caracteres validadas en la app (`ValidationUtils`) y en la
+  API (`PASSWORD_MIN_LENGTH`).
 - El token de Ngrok se guarda solo en el `.env` de la API, con permisos `600`.
-- En **debug** se permite HTTP claro únicamente para `10.0.2.2` y `localhost`; el
-  manifest **release** no permite tráfico claro.
 - La app no conoce ni publica el puerto interno de Flask: solo la URL HTTPS de Ngrok.
 - Si un token se filtra, rótalo en el dashboard de Ngrok y actualiza `.env`.
-- Para producción real: firma de APK, `SEED_DEMO_USERS=false`, HTTPS propio y
-  credenciales fuera del repositorio.
+- Para producción real: APK firmado (keystore fuera del repositorio),
+  `SEED_DEMO_USERS=false`, `SEED_DEMO_CATALOGOS=false`, HTTPS propio y credenciales
+  fuera del repositorio.
 
 ## 11. Solución de problemas
 
 | Síntoma | Causa / solución |
 |---|---|
-| `API_BASE_URL=http://10.0.2.2:5000/` | La URL pública no se inyectó. Ejecuta `make publicar` en la API y reconstruye. |
+| `API_BASE_URL=AUTO (...)` | Modo automático: emulador usa `10.0.2.2:5000` y teléfono USB `localhost:5000` (requiere `adb reverse tcp:5000 tcp:5000`). Para HTTPS público define una URL explícita. |
 | `Cleartext HTTP traffic not permitted` | Estás usando una URL HTTP en release. Usa la URL HTTPS de Ngrok. |
 | Ngrok devuelve una página HTML | Falta `Ngrok-Skip-Browser-Warning` (la app ya lo envía) o el túnel no apunta al puerto correcto. |
-| `401` al iniciar sesión | Verifica `/api/health`, que la BD tenga seed y las credenciales demo. |
-| La app funciona en emulador pero no en físico | El físico necesita la URL pública HTTPS, no `10.0.2.2`. |
+| `401` al iniciar sesión | Verifica `/api/health` y que la cuenta exista: créala con `flask --app wsgi create-admin` (mínimo 8 caracteres) o define `SEED_DEMO_PASSWORD` (>= 8) con `SEED_DEMO_USERS=true` antes de arrancar la API. |
+| La app funciona en emulador pero no en físico | Por USB falta `adb reverse tcp:5000 tcp:5000`; sin cable necesita una URL HTTPS pública explícita. En emulador Android 17 acepta el permiso de red local. |
 | Cambió la URL de Ngrok | Recompila con `make publicar` o configura `NGROK_DOMAIN` estático. |
 | `SDK location not found` | Crea `local.properties` con `sdk.dir=...` o abre el proyecto en Android Studio. |
 | Gradle no descarga el JDK | Instala JDK 17+ o permite que Gradle/foojay descargue el toolchain 25. |
@@ -329,8 +380,6 @@ PostgreSQL y publicar la app en un canal controlado con la firma release.
 Proyecto de **Desarrollo de Aplicaciones Móviles (DSY1105)**, Escuela de Informática y
 Telecomunicaciones, Duoc UC, para TEQMED SpA.
 
-**App Android:** Hans Morales, Martina Norambuena, Williams Contreras.
-
-**API:** Williams Contreras.
+**App Android y API:** equipo académico del proyecto TeqRuta.
 
 > Uso académico y demostrativo. El uso comercial de este software está restringido.

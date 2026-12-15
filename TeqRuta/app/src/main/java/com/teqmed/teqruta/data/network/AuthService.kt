@@ -11,4 +11,7 @@ import retrofit2.http.POST
 interface AuthService {
     @POST("api/auth/login")
     suspend fun login(@Body request: LoginRequestWire): Response<ApiEnvelope<LoginDataWire>>
+
+    @POST("api/auth/logout")
+    suspend fun logout(): Response<ApiEnvelope<Any>>
 }

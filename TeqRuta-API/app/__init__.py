@@ -7,6 +7,7 @@ según el requisito de mantenibilidad de la ERS.
 from __future__ import annotations
 
 import os
+import secrets as secrets_lib
 
 import click
 from flask import Flask, request
@@ -19,11 +20,63 @@ from .extensions import cors, db
 from .observability import init_sentry
 from .seed import seed_database
 
+# Valores de ejemplo o débiles que nunca deben usarse en producción.
 _SECRETOS_DE_EJEMPLO = {
+    "",
     "dev-secret-teqruta-cambiar",
     "cambia-esta-clave-en-produccion",
+    "cambia-este-secreto-jwt-en-produccion",
     "testing-secret",
 }
+_LONGITUD_MINIMA_SECRETO = 32
+
+
+def _validar_secretos(app: Flask) -> None:
+    """Garantiza secretos fuertes en producción y aleatorios en desarrollo.
+
+    - ``production``: falla al arrancar si ``SECRET_KEY`` o ``JWT_SECRET_KEY``
+      faltan, son valores de ejemplo, miden menos de 32 caracteres o son iguales.
+    - ``development``: si faltan o son débiles se generan secretos aleatorios
+      efímeros para ese proceso (nunca se usan claves conocidas).
+    - ``testing``: usa los valores de ``TestingConfig``.
+    """
+
+    env = str(app.config.get("APP_ENV") or "development").strip().lower()
+
+    if env == "testing":
+        return
+
+    if env == "production":
+        problemas: list[str] = []
+        for clave in ("SECRET_KEY", "JWT_SECRET_KEY"):
+            valor = str(app.config.get(clave) or "").strip()
+            if valor in _SECRETOS_DE_EJEMPLO:
+                problemas.append(f"{clave} no está definida o usa un valor de ejemplo")
+            elif len(valor) < _LONGITUD_MINIMA_SECRETO:
+                problemas.append(
+                    f"{clave} debe tener al menos {_LONGITUD_MINIMA_SECRETO} caracteres"
+                )
+        if not problemas and app.config.get("SECRET_KEY") == app.config.get("JWT_SECRET_KEY"):
+            problemas.append("SECRET_KEY y JWT_SECRET_KEY deben ser distintas")
+        if problemas:
+            detalle = "\n  - ".join(problemas)
+            raise RuntimeError(
+                "Configuración de producción insegura:\n  - "
+                f"{detalle}\n"
+                "Genera secretos aleatorios con: python3 scripts/preparar_env_produccion.py"
+            )
+        return
+
+    # Desarrollo / otros entornos locales: nunca dejar claves conocidas.
+    for clave in ("SECRET_KEY", "JWT_SECRET_KEY"):
+        valor = str(app.config.get(clave) or "").strip()
+        if valor in _SECRETOS_DE_EJEMPLO:
+            app.config[clave] = secrets_lib.token_urlsafe(48)
+            app.logger.warning(
+                "%s no definida o débil: se generó un secreto aleatorio efímero para este proceso. "
+                "Define una clave estable en .env (make setup la genera).",
+                clave,
+            )
 
 
 def create_app(config_object=None) -> Flask:
@@ -35,13 +88,7 @@ def create_app(config_object=None) -> Flask:
     except OSError:
         pass
 
-    if (
-        app.config.get("APP_ENV") == "production"
-        and app.config.get("SECRET_KEY") in _SECRETOS_DE_EJEMPLO
-    ):
-        app.logger.warning(
-            "SECRET_KEY de ejemplo en producción. Define una clave aleatoria en .env"
-        )
+    _validar_secretos(app)
 
     # Ngrok/Nginx terminan TLS y reenvían X-Forwarded-Proto/Host/For. Sin esto
     # Flask generaría URLs http:// y vería 127.0.0.1 como cliente.
@@ -53,7 +100,13 @@ def create_app(config_object=None) -> Flask:
     app.json.sort_keys = False
     init_sentry(app)
     db.init_app(app)
-    cors.init_app(app, origins=app.config["CORS_ORIGINS"])
+    cors.init_app(
+        app,
+        origins=app.config.get("CORS_ORIGINS") or [],
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", "Accept"],
+        max_age=600,
+    )
 
     register_error_handlers(app)
     register_blueprints(app)
@@ -65,6 +118,12 @@ def create_app(config_object=None) -> Flask:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+        response.headers.setdefault(
+            "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+        )
+        # Las respuestas de la API con datos personales no deben quedar en cachés.
+        if request.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
         if request.is_secure:
             response.headers.setdefault(
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
@@ -93,7 +152,7 @@ def _inicializar_base(app: Flask) -> None:
             "  Sugerencia: `make db-postgres` levanta uno local en el puerto 5433."
         ) from exc
 
-    if app.config.get("SEED_DEMO_USERS"):
+    if app.config.get("SEED_DEMO_USERS") or app.config.get("SEED_DEMO_CATALOGOS"):
         seed_database(app)
 
 
@@ -122,7 +181,7 @@ def register_cli(app: Flask) -> None:
 
         ensure_postgres_database(app.config["SQLALCHEMY_DATABASE_URI"])
         db.create_all()
-        if app.config.get("SEED_DEMO_USERS"):
+        if app.config.get("SEED_DEMO_USERS") or app.config.get("SEED_DEMO_CATALOGOS"):
             seed_database(app)
             click.echo("Tablas creadas y datos demo cargados.")
         else:

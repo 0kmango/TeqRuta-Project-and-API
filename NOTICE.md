@@ -2,19 +2,14 @@
 
 **Proyecto:** TeqRuta — Aplicación Android y API Flask para TEQMED SpA.
 
-**Autores:**
-
-- Hans Morales
-- Martina Norambuena
-- Williams Contreras
+**Autores:** equipo académico del proyecto TeqRuta.
 
 **Contexto académico:** Proyecto del ramo **DSY1105 — Desarrollo de Aplicaciones
 Móviles**, Escuela de Informática y Telecomunicaciones, **Duoc UC**.
 
 ## Derechos reservados
 
-**© 2026 Hans Morales, Martina Norambuena y Williams Contreras. Todos los derechos
-reservados.**
+**© 2026 — Equipo académico del proyecto TeqRuta. Todos los derechos reservados.**
 
 Este repositorio, su código fuente, documentación, diseños, nombres y material asociado
 se publican únicamente con fines **académicos, de evaluación y de portafolio**.
@@ -33,5 +28,5 @@ Las marcas, nombres comerciales, datos y material de **TEQMED SpA** pertenecen a
 respectivos titulares y se utilizan exclusivamente en el contexto de este proyecto
 académico.
 
-Cualquier consulta sobre uso o autorización debe dirigirse a los autores a través de sus
-perfiles de GitHub.
+Cualquier consulta sobre uso o autorización debe dirigirse a los responsables del
+proyecto a través de los canales oficiales del repositorio.

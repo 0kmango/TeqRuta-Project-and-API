@@ -24,5 +24,6 @@ TeqRuta-API/.pytest_cache/
 # Sistema operativo / editores
 .DS_Store
 Thumbs.db
+.idea/
 .vscode/
 *.log

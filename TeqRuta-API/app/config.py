@@ -24,6 +24,22 @@ def _bool(name: str, default: bool = False) -> bool:
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _origenes_cors(valor: str | None) -> list[str] | str:
+    """Convierte ``CORS_ORIGINS`` en una lista de orígenes permitidos.
+
+    Por defecto queda vacío: la app Android no envía ``Origin`` y el panel web
+    es del mismo origen, así que no se necesita CORS abierto. Usa ``*`` solo si
+    realmente se publica la API para un frontend de otro dominio.
+    """
+
+    texto = (valor or "").strip()
+    if not texto:
+        return []
+    if texto == "*":
+        return "*"
+    return [origen.strip().rstrip("/") for origen in texto.split(",") if origen.strip()]
+
+
 def normalize_database_url(url: str) -> str:
     """Normaliza URLs de PostgreSQL para usar el driver psycopg 3.
 
@@ -90,15 +106,22 @@ class Config:
     TRUST_PROXY = _bool("TRUST_PROXY", HOST in {"127.0.0.1", "localhost", "::1"})
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
 
-    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-teqruta-cambiar")
-    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", SECRET_KEY)
+    # Los secretos NO tienen valor por defecto en el código. En desarrollo,
+    # `create_app` genera secretos aleatorios efímeros; en producción la API
+    # se niega a arrancar si faltan o son débiles (ver app/__init__.py).
+    SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "").strip()
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=int(os.getenv("JWT_EXPIRE_HOURS", "8")))
+    PASSWORD_MIN_LENGTH = int(os.getenv("PASSWORD_MIN_LENGTH", "8"))
+    # El auto-registro público queda deshabilitado por defecto: las cuentas
+    # las crea un administrador desde /admin o con `flask create-admin`.
+    ALLOW_PUBLIC_REGISTER = _bool("ALLOW_PUBLIC_REGISTER", False)
 
     # Sesión del dashboard web (independiente del JWT de la app móvil).
     SESSION_COOKIE_NAME = "teqruta_admin"
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
-    SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", False)
+    SESSION_COOKIE_SECURE = _bool("SESSION_COOKIE_SECURE", APP_ENV == "production")
     PERMANENT_SESSION_LIFETIME = timedelta(hours=int(os.getenv("SESSION_HOURS", "8")))
 
     # Límite de cuerpo: suficiente para fotos comprimidas o cargas administrativas.
@@ -113,14 +136,17 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options(SQLALCHEMY_DATABASE_URI)
     AUTO_CREATE_DB = _bool("AUTO_CREATE_DB", True)
-    # Solo se crean los usuarios base (técnico/jefe/gerencia/admin).
+    # Solo se crean los usuarios base (técnico/jefe/gerencia/admin) si además
+    # existe SEED_DEMO_PASSWORD (mínimo 8 caracteres). No hay contraseñas en el código.
     SEED_DEMO_USERS = _bool("SEED_DEMO_USERS", True)
+    SEED_DEMO_PASSWORD = os.getenv("SEED_DEMO_PASSWORD", "")
     # La flota, los destinos y la tarifa base NO se siembran por defecto: la idea
     # es que la API arranque con esos datos vacíos y se carguen manualmente
     # (app Android o panel /admin). Define SEED_DEMO_CATALOGOS=true para demo.
     SEED_DEMO_CATALOGOS = _bool("SEED_DEMO_CATALOGOS", False)
 
-    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")
+    # Vacío por defecto: la app móvil no envía Origin. Acepta lista separada por comas.
+    CORS_ORIGINS = _origenes_cors(os.getenv("CORS_ORIGINS"))
     PREFERRED_URL_SCHEME = os.getenv("PREFERRED_URL_SCHEME", "https")
 
     # Observabilidad: si SENTRY_DSN está vacío, el SDK no se inicializa.
@@ -166,12 +192,17 @@ class TestingConfig(Config):
         )
     )
     FUEL_PRICE_URL = ""
-    SEED_DEMO_USERS = True
+    # Las pruebas crean sus propios usuarios con contraseñas aleatorias (conftest.py);
+    # no se siembran usuarios demo con credenciales conocidas.
+    SEED_DEMO_USERS = False
+    SEED_DEMO_PASSWORD = ""
     # Las pruebas dependen del catálogo demo (flota y destinos) para verificar el
     # motor de cálculo y el listado de destinos; aquí sí se siembra.
     SEED_DEMO_CATALOGOS = True
     AUTO_CREATE_DB = True
+    ALLOW_PUBLIC_REGISTER = True
     JWT_SECRET_KEY = "testing-jwt-secret-sufficiently-long-1234567890"
-    SECRET_KEY = "testing-secret"
+    SECRET_KEY = "testing-secret-para-pruebas-1234567890abcd"
     SESSION_COOKIE_SECURE = False
     SENTRY_DSN = ""
+    CORS_ORIGINS = []

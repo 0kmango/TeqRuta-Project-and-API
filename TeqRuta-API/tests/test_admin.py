@@ -13,7 +13,9 @@ def _csrf(client) -> str:
         return sess["_csrf"]
 
 
-def _login(client, email: str = "admin@teqmed.cl", password: str = "admin123"):
+def _login(client, email: str = "admin@teqmed.cl", password: str | None = None):
+    if password is None:
+        password = client.application.config["TEST_USER_PASSWORDS"][email]
     client.get("/admin/login")
     return client.post(
         "/admin/login",
@@ -63,7 +65,7 @@ def test_panel_requiere_login_y_admin_entra(client):
 
 
 def test_tecnico_no_puede_entrar_al_panel(client):
-    response = _login(client, "tecnico@teqmed.cl", "tecnico123")
+    response = _login(client, "tecnico@teqmed.cl")
     assert response.status_code == 401
     assert "sin acceso" in response.get_data(as_text=True)
 
@@ -71,7 +73,7 @@ def test_tecnico_no_puede_entrar_al_panel(client):
 def test_csrf_es_obligatorio(client, tokens):
     client.get("/admin/login")
     sin_token = client.post(
-        "/admin/login", data={"email": "admin@teqmed.cl", "password": "admin123"}
+        "/admin/login", data={"email": "admin@teqmed.cl", "password": "sin-csrf"}
     )
     assert sin_token.status_code == 400
 
@@ -120,7 +122,7 @@ def test_aprobar_viaje_con_notificacion(client, tokens):
 def test_gerencia_no_aprueba_y_jefe_si(client, tokens):
     uuid_value = _crear_viaje(client, tokens)
 
-    assert _login(client, "gerencia@teqmed.cl", "gerencia123").status_code == 302
+    assert _login(client, "gerencia@teqmed.cl").status_code == 302
     gerencia = client.post(
         f"/admin/viajes/{uuid_value}/aprobacion",
         data={"_csrf": _csrf(client), "estado": "APROBADO"},
@@ -128,7 +130,7 @@ def test_gerencia_no_aprueba_y_jefe_si(client, tokens):
     assert gerencia.status_code == 403
 
     client.post("/admin/logout", data={"_csrf": _csrf(client)})
-    assert _login(client, "jefe@teqmed.cl", "jefe123").status_code == 302
+    assert _login(client, "jefe@teqmed.cl").status_code == 302
     jefe = client.post(
         f"/admin/viajes/{uuid_value}/aprobacion",
         data={"_csrf": _csrf(client), "estado": "OBSERVADO", "observacionJefe": "Revisar"},

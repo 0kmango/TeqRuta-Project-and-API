@@ -19,7 +19,8 @@ class ExampleUnitTest {
     @Test
     fun validaLongitudDeContrasena() {
         assertFalse(ValidationUtils.validatePassword("abc").isValid)
-        assertTrue(ValidationUtils.validatePassword("tecnico123").isValid)
+        assertFalse(ValidationUtils.validatePassword("abc123").isValid)
+        assertTrue(ValidationUtils.validatePassword("ClaveSegura123").isValid)
     }
 
     @Test
@@ -36,7 +37,8 @@ class ExampleUnitTest {
 
     @Test
     fun normalizaPatenteDesdeDescripcionDelVehiculo() {
-        assertEquals("HK-8932", ApiConfig.normalizarPatente("HK-8932 (Toyota Hilux 4x4)"))
-        assertEquals("HK-8932", ApiConfig.normalizarPatente("hk 8932"))
+        assertEquals("CD-1101", ApiConfig.normalizarPatente("CD-1101 (Toyota Hilux 4x4)"))
+        assertEquals("CD-1101", ApiConfig.normalizarPatente("cd 1101"))
+        assertEquals("", ApiConfig.normalizarPatente("sin patente"))
     }
 }

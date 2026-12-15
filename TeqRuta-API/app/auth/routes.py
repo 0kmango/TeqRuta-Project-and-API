@@ -56,7 +56,19 @@ def logout():
 
 @bp.post("/register")
 def register():
-    """Registro público de técnicos (útil para pruebas; en producción usar admin)."""
+    """Registro de técnicos.
+
+    Deshabilitado por defecto (``ALLOW_PUBLIC_REGISTER=false``): las cuentas
+    las crea un administrador desde ``/admin`` o con ``flask create-admin``.
+    Solo se habilita de forma explícita en entornos de prueba.
+    """
+
+    if not current_app.config.get("ALLOW_PUBLIC_REGISTER", False):
+        raise ApiError(
+            "El registro público está deshabilitado. Un administrador debe crear la cuenta.",
+            403,
+            "registration_disabled",
+        )
 
     data = get_request_json()
     email = str(data.get("email") or "").strip().lower()
@@ -69,8 +81,11 @@ def register():
 
     if not validate_email(email):
         raise ApiError("Email no válido", 400, "validation_error")
-    if len(password) < 4:
-        raise ApiError("La contraseña debe tener al menos 4 caracteres", 400, "validation_error")
+    minimo = int(current_app.config.get("PASSWORD_MIN_LENGTH", 8))
+    if len(password) < minimo:
+        raise ApiError(
+            f"La contraseña debe tener al menos {minimo} caracteres", 400, "validation_error"
+        )
     if User.query.filter_by(email=email).first():
         raise ApiError("El email ya está registrado", 409, "conflict")
 

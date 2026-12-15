@@ -27,8 +27,8 @@ object ValidationUtils {
         if (password.isEmpty()) {
             return ValidationResult(false, "La contraseña no puede estar vacía")
         }
-        if (password.length < 4) {
-            return ValidationResult(false, "La contraseña debe tener al menos 4 caracteres")
+        if (password.length < 8) {
+            return ValidationResult(false, "La contraseña debe tener al menos 8 caracteres")
         }
         return ValidationResult(true)
     }

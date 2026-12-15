@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import threading
 
 import pytest
@@ -9,6 +10,9 @@ from werkzeug.serving import make_server
 
 from app import create_app
 from app.config import TestingConfig
+from app.extensions import db
+from app.models import User
+from app.security import hash_password
 from scripts import tunel
 
 
@@ -92,11 +96,48 @@ class _SmokeConfig(TestingConfig):
     SQLALCHEMY_ENGINE_OPTIONS = {"connect_args": {"check_same_thread": False}}
 
 
-def test_smoke_end_to_end_contra_servidor_local(tmp_path):
+def test_smoke_end_to_end_contra_servidor_local(tmp_path, monkeypatch):
     class SmokeConfig(_SmokeConfig):
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{tmp_path / 'smoke.db'}"
 
     app = create_app(SmokeConfig)
+    tech_password = secrets.token_urlsafe(18)
+    admin_password = secrets.token_urlsafe(18)
+    with app.app_context():
+        for email, rol, nombre, cargo, password in (
+            (
+                "tecnico@teqmed.cl",
+                "tecnico",
+                "Técnico de Servicio",
+                "Técnico de Servicio",
+                tech_password,
+            ),
+            (
+                "admin@teqmed.cl",
+                "admin",
+                "Administrador TeqMed",
+                "Administrador del Sistema",
+                admin_password,
+            ),
+        ):
+            db.session.add(
+                User(
+                    email=email,
+                    password_hash=hash_password(password),
+                    nombre=nombre,
+                    rol=rol,
+                    cargo=cargo,
+                    activo=True,
+                )
+            )
+        db.session.commit()
+        db.session.remove()
+
+    monkeypatch.setenv("TEQRUTA_SMOKE_TECH_EMAIL", "tecnico@teqmed.cl")
+    monkeypatch.setenv("TEQRUTA_SMOKE_TECH_PASSWORD", tech_password)
+    monkeypatch.setenv("TEQRUTA_SMOKE_ADMIN_EMAIL", "admin@teqmed.cl")
+    monkeypatch.setenv("TEQRUTA_SMOKE_ADMIN_PASSWORD", admin_password)
+
     server = make_server("127.0.0.1", 0, app)
     hilo = threading.Thread(target=server.serve_forever, daemon=True)
     hilo.start()
@@ -110,7 +151,7 @@ def test_smoke_end_to_end_contra_servidor_local(tmp_path):
 
     fallos = [item for item in resultados if not item["ok"]]
     assert not fallos, fallos
-    assert len(resultados) >= 11
+    assert len(resultados) >= 12
     assert any("URL pública sin puerto" in item["nombre"] for item in resultados)
 
 

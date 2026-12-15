@@ -11,8 +11,8 @@ notas de base de datos y sincronización.
 - **Base URL local:** `http://127.0.0.1:5000`
 - **Con Ngrok:** `https://<tu-dominio>.ngrok-free.dev`
 
-> Todos los endpoints (excepto `login`, `register`, `config`, `/` y `/api/health`)
-> requieren los headers:
+> Todos los endpoints (excepto `login`, `config`, `/` y `/api/health`; `register`
+> solo si `ALLOW_PUBLIC_REGISTER=true`, deshabilitado por defecto) requieren los headers:
 >
 > ```http
 > Authorization: Bearer <access_token>
@@ -59,8 +59,13 @@ notas de base de datos y sincronización.
 La API **levanta PostgreSQL sola al iniciar** (modo portable, sin Docker ni
 instalación). Alternativas: `make db-portable` o `make db-postgres` (Docker).
 
-**Datos iniciales:** por defecto la API **solo** crea los usuarios base
-(`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`).
+**Datos iniciales:** no hay contraseñas ni usuarios escritos en el código. Las cuentas
+base (`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`)
+solo se crean si arrancas la API con `SEED_DEMO_USERS=true` **y**
+`SEED_DEMO_PASSWORD` con al menos 8 caracteres; todas usan esa contraseña. También
+puedes crear un administrador con `flask --app wsgi create-admin` y el resto de
+cuentas desde `/admin/usuarios` o `POST /api/mantenedores/usuarios` (contraseña
+mínimo 8 caracteres). El registro público está deshabilitado por defecto.
 La flota, los destinos y la tarifa base arrancan **vacíos** para cargarlos
 manualmente (app Android o panel `/admin`). Para sembrar el catálogo demo define
 `SEED_DEMO_CATALOGOS=true`.
@@ -76,7 +81,7 @@ manualmente (app Android o panel `/admin`). Para sembrar el catálogo demo defin
 ```json
 {
   "email": "tecnico@teqmed.cl",
-  "password": "tecnico123"
+  "password": "<contraseña-de-la-cuenta-minimo-8>"
 }
 ```
 
@@ -90,10 +95,10 @@ Respuesta (200):
     "expires_in": 28800,
     "user": {
       "email": "tecnico@teqmed.cl",
-      "nombre": "Hans Morales",
+      "nombre": "Técnico de Servicio",
       "rol": "tecnico",
       "cargo": "Técnico de Servicio",
-      "vehiculoAsignado": "HK-8932",
+      "vehiculoAsignado": null,
       "activo": true
     }
   },
@@ -101,14 +106,20 @@ Respuesta (200):
 }
 ```
 
-### 2.2 Registro de técnico
+### 2.2 Registro de técnico (opcional, deshabilitado por defecto)
 
 `POST {{baseUrl}}/api/auth/register`
+
+Con `ALLOW_PUBLIC_REGISTER=false` (valor por defecto) responde `403` con
+`{"error":{"code":"registration_disabled",...}}`. Solo se habilita de forma explícita
+(por ejemplo, en pruebas). La contraseña debe tener al menos 8 caracteres
+(`PASSWORD_MIN_LENGTH`). Normalmente la cuenta la crea un administrador
+(`POST /api/mantenedores/usuarios` o `/admin/usuarios`).
 
 ```json
 {
   "email": "nuevo.tecnico@teqmed.cl",
-  "password": "clave1234",
+  "password": "clave-segura-123",
   "nombre": "Nuevo Técnico",
   "cargo": "Técnico de Servicio",
   "vehiculoAsignado": "AB-1234"
@@ -153,7 +164,7 @@ El endpoint es **flexible**: acepta las tres formas de cuerpo siguientes.
       "latitudFin": -36.83,
       "longitudFin": -73.05,
       "tecnicoEmail": "tecnico@teqmed.cl",
-      "vehiculoPatente": "HK-8932",
+      "vehiculoPatente": "CD-1101",
       "sincronizado": false,
       "estadoAprobacion": "PENDIENTE"
     }
@@ -174,7 +185,7 @@ El endpoint es **flexible**: acepta las tres formas de cuerpo siguientes.
     "horaInicio": 1763500000000,
     "horaFin": 1763503600000,
     "tecnicoEmail": "tecnico@teqmed.cl",
-    "vehiculoPatente": "HK-8932"
+    "vehiculoPatente": "CD-1101"
   }
 ]
 ```
@@ -191,7 +202,7 @@ El endpoint es **flexible**: acepta las tres formas de cuerpo siguientes.
   "horaInicio": 1763500000000,
   "horaFin": 1763503600000,
   "tecnicoEmail": "tecnico@teqmed.cl",
-  "vehiculoPatente": "HK-8932"
+  "vehiculoPatente": "CD-1101"
 }
 ```
 
@@ -266,7 +277,7 @@ Observar (rechazar):
 
 ```json
 {
-  "patente": "HK-8932",
+  "patente": "CD-1101",
   "modelo": "Toyota Hilux 2.8",
   "rendimiento": 11.5,
   "kilometrajeActual": 84210,
@@ -320,16 +331,18 @@ Observar (rechazar):
 ```json
 {
   "email": "nuevo.tecnico@teqmed.cl",
-  "password": "clave1234",
+  "password": "clave-segura-123",
   "nombre": "Nuevo Técnico",
   "rol": "tecnico",
   "cargo": "Técnico de Servicio",
-  "vehiculoAsignado": "HK-8932",
+  "vehiculoAsignado": "CD-1101",
   "activo": true
 }
 ```
 
-> `rol` ∈ `tecnico`, `jefe`, `gerencia`, `admin`.
+> `rol` ∈ `tecnico`, `jefe`, `gerencia`, `admin`. La contraseña es obligatoria y debe
+> tener al menos `PASSWORD_MIN_LENGTH` (8) caracteres; en `PUT` es opcional y, si se
+> envía, también se valida el mínimo.
 
 - `GET {{baseUrl}}/api/mantenedores/usuarios` → lista.
 - `GET/PUT/DELETE {{baseUrl}}/api/mantenedores/usuarios/<id>`.
@@ -372,7 +385,7 @@ Observar (rechazar):
 | 207 | Multi-Status: la sincronización incluye viajes rechazados |
 | 400 | Body/parámetros inválidos (`validation_error`, `invalid_json`) |
 | 401 | Token ausente, inválido o expirado |
-| 403 | Rol sin permisos para la operación |
+| 403 | Rol sin permisos para la operación, o registro público deshabilitado (`registration_disabled`) |
 | 404 | Recurso no encontrado |
 | 409 | Conflicto (patente/nombre/email duplicado) |
 | 413 | Lote de sincronización > 500 viajes |
@@ -393,6 +406,6 @@ Formato de error uniforme:
 3. `POST /api/mantenedores/destinos` → crea la ruta con distancia oficial.
 4. `POST /api/auth/login` (técnico) → captura su `token`.
 5. `POST /api/viajes/sync` → sincroniza un viaje.
-6. `GET /api/mantenedores/vehiculos/HK-8932` → verifica el odómetro actualizado.
+6. `GET /api/mantenedores/vehiculos/CD-1101` → verifica el odómetro actualizado.
 7. `GET /api/viajes?estado=PENDIENTE` → confirma que el viaje quedó registrado.
 8. `PATCH /api/viajes/<uuid>/aprobacion` (jefe/admin) → aprueba u observa.

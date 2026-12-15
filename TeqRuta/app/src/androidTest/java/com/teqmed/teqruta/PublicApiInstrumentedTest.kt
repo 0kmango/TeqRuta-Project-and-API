@@ -19,12 +19,14 @@ import org.junit.runner.RunWith
  * Verificación E2E en un dispositivo/emulador contra la URL pública que Gradle
  * embebió en BuildConfig (normalmente el túnel Ngrok de TeqRuta-API).
  *
- * Se omite por defecto para no depender de la red en CI. Ejecutarla con:
+ * Se omite por defecto para no depender de la red en CI ni incluir credenciales
+ * en el código. Ejecutarla pasando las credenciales por argumentos:
  *
- *   adb shell am instrument -w -e teqrutaLive 1 \
+ *   adb shell am instrument -w \
+ *     -e teqrutaLive 1 \
+ *     -e teqrutaEmail usuario@dominio.cl \
+ *     -e teqrutaPassword 'contraseña-segura' \
  *     com.teqmed.teqruta.test/androidx.test.runner.AndroidJUnitRunner
- *
- * o con Gradle, pasando el argumento al runner.
  */
 @RunWith(AndroidJUnit4::class)
 class PublicApiInstrumentedTest {
@@ -37,6 +39,12 @@ class PublicApiInstrumentedTest {
             "Requiere el túnel activo: ejecuta con -e teqrutaLive 1",
             argumentos.getString("teqrutaLive") == "1"
         )
+        val email = argumentos.getString("teqrutaEmail").orEmpty().trim()
+        val password = argumentos.getString("teqrutaPassword").orEmpty()
+        assumeTrue(
+            "Faltan argumentos -e teqrutaEmail y -e teqrutaPassword",
+            email.isNotBlank() && password.isNotBlank()
+        )
 
         Log.i(TAG, "BaseUrl embebida: ${ApiConfig.baseUrl}")
         assertTrue(
@@ -45,7 +53,7 @@ class PublicApiInstrumentedTest {
         )
 
         val auth = NetworkModule.createAuthService()
-        val login = auth.login(LoginRequestWire("tecnico@teqmed.cl", "tecnico123"))
+        val login = auth.login(LoginRequestWire(email, password))
         assertTrue("Login HTTP falló: ${login.code()}", login.isSuccessful)
 
         val data = login.body()?.data
@@ -60,7 +68,8 @@ class PublicApiInstrumentedTest {
             email = data.user.email,
             nombre = data.user.nombre ?: "",
             cargo = data.user.cargo ?: "",
-            vehiculoAsignado = data.user.vehiculoAsignado
+            vehiculoAsignado = data.user.vehiculoAsignado,
+            expiresInSeconds = data.expiresIn
         )
 
         val api = NetworkModule.createApi()

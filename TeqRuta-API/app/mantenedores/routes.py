@@ -247,6 +247,11 @@ def create_user():
         raise ApiError("email, password y nombre son obligatorios", 400, "validation_error")
     if not validate_email(email):
         raise ApiError("Email no válido", 400, "validation_error")
+    minimo = int(current_app.config.get("PASSWORD_MIN_LENGTH", 8))
+    if len(password) < minimo:
+        raise ApiError(
+            f"La contraseña debe tener al menos {minimo} caracteres", 400, "validation_error"
+        )
     if rol not in ROLES:
         raise ApiError(f"rol debe ser uno de {', '.join(ROLES)}", 400, "validation_error")
     if User.query.filter_by(email=email).first():
@@ -287,7 +292,13 @@ def update_user(item_id: int):
             raise ApiError(f"rol debe ser uno de {', '.join(ROLES)}", 400, "validation_error")
         item.rol = rol
     if "password" in data and data["password"]:
-        item.password_hash = hash_password(str(data["password"]))
+        nueva = str(data["password"])
+        minimo = int(current_app.config.get("PASSWORD_MIN_LENGTH", 8))
+        if len(nueva) < minimo:
+            raise ApiError(
+                f"La contraseña debe tener al menos {minimo} caracteres", 400, "validation_error"
+            )
+        item.password_hash = hash_password(nueva)
     for key, attr in (("cargo", "cargo"), ("vehiculoAsignado", "vehiculo_asignado")):
         if key in data:
             setattr(item, attr, data[key])

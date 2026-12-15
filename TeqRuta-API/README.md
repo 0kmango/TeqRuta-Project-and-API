@@ -36,18 +36,9 @@ git clone https://github.com/Willy-Duoc/TeqRuta-API.git
 git clone https://github.com/hanspwd/TeqRuta.git
 ```
 
-En este escritorio la estructura efectiva es:
-
-```text
-Caso Semestral/
-├── API Flask/
-│   ├── TeqRuta-API/   # esta copia, reemplazada al HEAD 508984d
-│   └── TeqRuta/       # copia local de la app (puede ser anterior a ec5bf11)
-└── TeqRuta/           # otra copia de la app
-```
-
-Si quieres probar exactamente el estado remoto de la app, actualiza o clona
-`https://github.com/hanspwd/TeqRuta.git` y apunta `TEQRUTA_APP_DIR` a esa carpeta.
+Si la app está en otra ruta, apunta `TEQRUTA_APP_DIR` a esa carpeta al publicar (ver
+1.4). Ambos proyectos se mantienen sincronizados por contrato HTTP; no dependen de la
+ruta donde se clonen.
 
 ### 1.2 Preparar la API
 
@@ -119,8 +110,12 @@ cd ../TeqRuta
 ./gradlew :app:installDebug       # o abrir el proyecto en Android Studio
 ```
 
-Con el emulador o dispositivo listo, inicia sesión con `tecnico@teqmed.cl` /
-`tecnico123`. Si la app está en otra ruta, publica con:
+Con el emulador o dispositivo listo, inicia sesión con una cuenta creada en la API.
+**No hay contraseñas en el código:** define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres)
+junto a `SEED_DEMO_USERS=true` antes de arrancar la API para crear las cuentas base
+(`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`) con esa
+contraseña, o crea un administrador con `flask --app wsgi create-admin`. Si la app está
+en otra ruta, publica con:
 
 ```bash
 TEQRUTA_APP_DIR=/ruta/a/TeqRuta make publicar
@@ -171,7 +166,7 @@ En PowerShell sin WSL, levanta Flask y Ngrok por separado y define
 | Túnel | Ngrok | HTTPS público hacia `127.0.0.1:5000` |
 | API | Flask 3 + Blueprints | Auth, viajes, reportes y mantenedores |
 | Persistencia | SQLAlchemy + **PostgreSQL** (crea la base al iniciar) | Usuarios, flota, destinos, tarifas, viajes |
-| Seguridad | JWT + Bcrypt + RBAC | Token por petición y permisos por rol |
+| Seguridad | JWT + Bcrypt + RBAC; secretos por entorno; sin credenciales en el código | Token por petición, permisos por rol, contraseñas >= 8 y registro público deshabilitado por defecto |
 | Panel web | Flask + Jinja2 + sesión/CSRF | Dashboard: viajes, aprobaciones, flota, usuarios, tarifas y reportes |
 | Observabilidad | Sentry (opcional) | Registro de errores en producción |
 | Despliegue | Docker Compose + Gunicorn + Nginx | PostgreSQL, TLS y workers WSGI |
@@ -206,8 +201,9 @@ app/
 | `gerencia` | Reportes financieros y exportación CSV |
 | `admin` | ABM de flota, destinos, usuarios y tarifas; también aprueba |
 
-Rutas públicas: `/`, `/api/health`, `/api/auth/login`, `/api/auth/register` y
-`/api/auth/config`. El resto exige:
+Rutas públicas: `/`, `/api/health`, `/api/auth/login`, `/api/auth/config` y
+`/api/auth/register` **solo si** `ALLOW_PUBLIC_REGISTER=true` (deshabilitado por
+defecto: responde `403 registration_disabled`). El resto exige:
 
 ```http
 Authorization: Bearer <access_token>
@@ -300,24 +296,27 @@ subas al repositorio.
 | `PORT` | `5000` | Puerto local de Flask |
 | `FLASK_DEBUG` | `false` | En `.env.example`; `tunel.py` siempre lo fuerza a `false` |
 | `TRUST_PROXY` | `true` en loopback | Usa `X-Forwarded-Proto/Host/For` de Ngrok |
-| `SECRET_KEY` | generado por setup | Clave de Flask |
-| `JWT_SECRET_KEY` | generado por setup | Firma de JWT (mínimo 32 bytes) |
+| `SECRET_KEY` | sin default (setup lo genera) | Clave de Flask. En desarrollo se genera un secreto aleatorio efímero si falta; en producción la API no arranca si falta, es de ejemplo, mide < 32 o iguala a `JWT_SECRET_KEY` |
+| `JWT_SECRET_KEY` | sin default (setup lo genera) | Firma de JWT. Mismas reglas estrictas que `SECRET_KEY` en producción |
 | `JWT_EXPIRE_HOURS` | `8` | Vigencia del token |
+| `PASSWORD_MIN_LENGTH` | `8` | Largo mínimo de contraseña (registro, panel y mantenedor de usuarios) |
+| `ALLOW_PUBLIC_REGISTER` | `false` | Habilita `POST /api/auth/register`; en `TestingConfig` es `true` |
 | `DATABASE_URL` | `postgresql+psycopg://teqruta:teqruta@127.0.0.1:5433/teqruta` | Conexión a **PostgreSQL** (motor por defecto) |
 | `POSTGRES_PORT` | `5433` | Puerto de PostgreSQL; cambia solo el puerto dentro de `DATABASE_URL` |
 | `POSTGRES_MAINTENANCE_DB` | `postgres` | Base de mantenimiento usada para crear la base si no existe |
 | `DB_AUTOSTART` | `true` | Levanta PostgreSQL automáticamente al iniciar (portable y, si falla, Docker) |
 | `PG_PORTABLE_VERSION` | `16.9.0` | Versión del PostgreSQL portable que se descarga |
-| `SEED_DEMO_USERS` | `true` | Crea los usuarios base (técnico/jefe/gerencia/admin) |
+| `SEED_DEMO_USERS` | `true` en desarrollo | Crea las cuentas base (técnico/jefe/gerencia/admin) **solo** si `SEED_DEMO_PASSWORD` tiene al menos 8 caracteres. En `TestingConfig` es `false` |
+| `SEED_DEMO_PASSWORD` | vacío | Contraseña de desarrollo para las cuentas base; vacía = no se crean usuarios demo. Nunca se versiona |
 | `SEED_DEMO_CATALOGOS` | `false` | Siembra flota, destinos y tarifa demo. Por defecto el catálogo arranca vacío para cargarlo a mano |
-| `CORS_ORIGINS` | `*` | Orígenes permitidos; restringir en producción |
+| `CORS_ORIGINS` | vacío (`[]`) | Orígenes permitidos (lista separada por comas o `*`). Vacío por defecto: la app Android no envía `Origin` |
 | `PUBLIC_BASE_URL` | vacío | URL canónica opcional para enlaces |
 | `NGROK_AUTHTOKEN` | vacío | Token de Ngrok (obligatorio para publicar) |
 | `NGROK_DOMAIN` | vacío | Dominio estático de Ngrok (recomendado) |
 | `TEQRUTA_APP_DIR` | `../TeqRuta` | Ruta del proyecto Android |
 | `APP_ENV` | `development` | Entorno de la app (`development`, `testing`, `production`); en producción refuerza secretos y cookies. |
 | `AUTO_CREATE_DB` | `true` | Crea tablas automáticamente al arrancar; usar `false` si gestionas migraciones aparte. |
-| `SESSION_COOKIE_SECURE` | `false` | Cookies del panel `/admin` solo por HTTPS; poner `true` en producción. |
+| `SESSION_COOKIE_SECURE` | `true` en producción | Cookies del panel `/admin` solo por HTTPS; en desarrollo queda `false`. |
 | `MAX_CONTENT_LENGTH_MB` | `16` | Límite del cuerpo de peticiones JSON. |
 | `SENTRY_DSN` / `SENTRY_*` | vacío | Registro de errores opcional; sin DSN no se inicializa Sentry. |
 | `FUEL_PRICE_URL` | AhorraHogar/CNE | Fuente de precios de combustible |
@@ -383,8 +382,10 @@ La API ya **no** usa SQLite por defecto. Si venías de una versión con
    (o `make db-portable` para forzarlo; `make db-postgres` es la alternativa Docker).
 3. La API crea la base `teqruta` (si falta) y las tablas automáticamente.
 4. Los datos del SQLite antiguo **no se migran**: la flota y los destinos se cargan de
-   nuevo desde la app (“Nuevo Vehículo”) o el panel `/admin`; los usuarios base se
-   siembran solos (`tecnico@teqmed.cl`, `jefe@teqmed.cl`, etc.).
+   nuevo desde la app (“Nuevo Vehículo”, “Nuevo Destino”) o el panel `/admin`; las
+   cuentas base solo se crean si defines `SEED_DEMO_PASSWORD` (>= 8) con
+   `SEED_DEMO_USERS=true`, o se crean a mano con `flask --app wsgi create-admin` y
+   `/admin/usuarios`.
 
 ---
 
@@ -469,7 +470,10 @@ La app resuelve la URL en este orden:
 1. `-PteqrutaApiBaseUrl=https://.../`
 2. variable `TEQRUTA_API_BASE_URL`
 3. `local.properties` → `teqrutaApiBaseUrl=...`
-4. fallback `http://10.0.2.2:5000/` (solo emulador, API Flask en el host)
+4. modo automático si no hay URL explícita: `http://10.0.2.2:5000/` en emulador
+   Android y `http://localhost:5000/` en teléfono físico por USB (con
+   `adb reverse tcp:5000 tcp:5000`). En Android 17 (API 37) la app pide permiso de red
+   local (`ACCESS_LOCAL_NETWORK`).
 
 Comprueba la URL embebida:
 
@@ -501,33 +505,52 @@ La prueba instrumentada contra el túnel se describe en el
 4. El servidor inserta nuevos, ignora duplicados por UUID y rechaza inválidos.
 5. La app marca como sincronizados solo los UUID aceptados.
 
-> **Nota sobre la app:** en el HEAD remoto (`ec5bf11`) la firma release, Sentry y CI son
-> novedades del cliente, no de la API. No se agregaron llamadas a reportes ni a
-> aprobación: la pantalla de jefatura solo cambia el estado local en Room. Para que el
-> cambio quede en el servidor, usa el panel `/admin` o el endpoint
-> `PATCH /api/viajes/<uuid>/aprobacion`.
+> **Integración actual de la app:** la app consume los catálogos desde la API
+> (`/api/mantenedores/destinos`, `/api/mantenedores/vehiculos`,
+> `/api/mantenedores/tarifas/vigente`) con caché offline de respaldo; Jefatura lista
+> pendientes con `GET /api/viajes?estado=PENDIENTE` y aprueba/observa con
+> `PATCH /api/viajes/<uuid>/aprobacion`; Gerencia consulta `/api/reportes/mensual` y
+> `/api/reportes/desviaciones` y descarga `/api/reportes/mensual.csv`; Administración
+> gestiona flota, destinos y tarifa contra la API.
 
 ---
 
-## 8. Usuarios demo
+## 8. Usuarios y datos iniciales
 
-Por defecto la API **solo** crea cuentas base (abajo). La flota, los destinos y la
-tarifa **no** se siembran: se cargan manualmente desde la app (“Nuevo Vehículo”)
-o el panel `/admin`. Para sembrar el catálogo demo define `SEED_DEMO_CATALOGOS=true`.
+La API arranca **sin datos de catálogo**: la flota, los destinos y la tarifa se cargan
+manualmente desde la app (“Nuevo Vehículo”, “Nuevo Destino”, “Actualizar” tarifa) o el
+panel `/admin`. Para sembrar el catálogo demo define `SEED_DEMO_CATALOGOS=true`.
 
-Con `SEED_DEMO_USERS=true`:
+**No hay contraseñas escritas en el código.** Las cuentas base
+(`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`) solo se
+crean si `SEED_DEMO_USERS=true` **y** `SEED_DEMO_PASSWORD` tiene al menos 8 caracteres;
+todas usan esa contraseña de desarrollo. Si `SEED_DEMO_PASSWORD` falta o es corta, la
+API registra un aviso y no crea ningún usuario demo.
 
-| Email | Contraseña | Rol |
-|---|---|---|
-| `tecnico@teqmed.cl` | `tecnico123` | tecnico |
-| `jefe@teqmed.cl` | `jefe123` | jefe |
-| `gerencia@teqmed.cl` | `gerencia123` | gerencia |
-| `admin@teqmed.cl` | `admin123` | admin |
+```dotenv
+# .env de desarrollo (nunca versionar valores reales)
+SEED_DEMO_USERS=true
+SEED_DEMO_PASSWORD=elige-una-clave-de-8-o-mas
+```
+
+Alternativas sin datos demo:
+
+```bash
+# Crea un administrador real (pide correo, contraseña >= 8 y nombre)
+flask --app wsgi create-admin
+
+# El resto de cuentas se crean desde /admin/usuarios,
+# POST /api/mantenedores/usuarios o la app de Administración
+```
+
+El registro público (`POST /api/auth/register`) está deshabilitado por defecto
+(`ALLOW_PUBLIC_REGISTER=false`); solo se habilita explícitamente (por ejemplo, en
+`TestingConfig`). Ejemplo de login con una cuenta existente:
 
 ```bash
 curl -X POST http://127.0.0.1:5000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"tecnico@teqmed.cl","password":"tecnico123"}'
+  -d '{"email":"tecnico@teqmed.cl","password":"<tu-contraseña-de-8-o-mas>"}'
 ```
 
 ```json
@@ -538,10 +561,10 @@ curl -X POST http://127.0.0.1:5000/api/auth/login \
     "expires_in": 28800,
     "user": {
       "email": "tecnico@teqmed.cl",
-      "nombre": "Hans Morales",
+      "nombre": "Técnico de Servicio",
       "rol": "tecnico",
       "cargo": "Técnico de Servicio",
-      "vehiculoAsignado": "HK-8932",
+      "vehiculoAsignado": null,
       "activo": true
     }
   },
@@ -560,7 +583,7 @@ curl -X POST http://127.0.0.1:5000/api/auth/login \
 | POST | `/api/auth/login` | público | JWT + perfil |
 | GET | `/api/auth/me` | autenticado | Perfil del token |
 | POST | `/api/auth/logout` | autenticado | Cierre stateless |
-| POST | `/api/auth/register` | público | Registro de técnicos |
+| POST | `/api/auth/register` | solo si `ALLOW_PUBLIC_REGISTER=true` (default `false` → 403) | Registro de técnicos; contraseña >= `PASSWORD_MIN_LENGTH` (8) |
 | GET | `/api/auth/config` | público | Umbral y combustible de referencia |
 
 ### Viajes
@@ -641,7 +664,7 @@ Authorization: Bearer <JWT>
       "latitudFin": -36.83,
       "longitudFin": -73.05,
       "tecnicoEmail": "tecnico@teqmed.cl",
-      "vehiculoPatente": "HK-8932",
+      "vehiculoPatente": "CD-1101",
       "sincronizado": false,
       "estadoAprobacion": "PENDIENTE"
     }
@@ -690,7 +713,7 @@ PATCH /api/viajes/<uuid>/aprobacion
   "odometroFin": 1023,
   "totalMontoPeajes": 500,
   "tecnicoEmail": "tecnico@teqmed.cl",
-  "vehiculoPatente": "HK-8932",
+  "vehiculoPatente": "CD-1101",
   "estadoAprobacion": "PENDIENTE",
   "costoCombustibleEstimado": 3194.0,
   "costoTotalCalculado": 3694.0,
@@ -856,6 +879,9 @@ make smoke-local   # E2E contra 127.0.0.1:5000
 make smoke         # 12 verificaciones E2E contra la URL pública
 ```
 
+Resultado de referencia: **65 pruebas, 0 fallos** (tanto con SQLite en memoria como
+con `TEST_DATABASE_URL` apuntando a PostgreSQL real).
+
 Cobertura:
 
 - login JWT, `/me` y RBAC;
@@ -866,12 +892,19 @@ Cobertura:
 - mantenedores y tarifa manual;
 - panel web `/admin`: sesión, CSRF, RBAC, CRUD, aprobación y reportes;
 - configuración de producción: normalización de PostgreSQL y `Sentry` opcional;
+- **seguridad:** secretos obligatorios y fuertes en producción (falla con
+  `RuntimeError` si faltan, son de ejemplo, miden < 32 o son iguales), generación
+  efímera en desarrollo, registro público deshabilitado por defecto, contraseña mínima
+  de 8 caracteres en registro y mantenedor de usuarios, CORS vacío por defecto, seed
+  sin contraseñas en el código (`SEED_DEMO_PASSWORD` >= 8) y usuarios de prueba con
+  contraseñas aleatorias en `conftest.py`;
 - CLI `init-db` y `create-admin`;
 - API externa de combustible simulada + fallback;
 - `ProxyFix` y cabeceras de seguridad;
 - lectura de URL pública, configuración de Ngrok, generación de `.env` y
   actualización de `local.properties`;
-- smoke test completo contra un servidor Flask real.
+- smoke test completo contra un servidor Flask real (credenciales por variables de
+  entorno `TEQRUTA_SMOKE_*` o `SEED_DEMO_PASSWORD`; sin credenciales en el código).
 
 La aplicación usa **PostgreSQL** por defecto, pero la suite `make test` corre con
 SQLite en memoria para no depender de un servidor; `make test-postgres` (o
@@ -886,17 +919,29 @@ sin necesidad de WSL.
 
 ## 17. Producción: checklist
 
-- Generar `SECRET_KEY` y `JWT_SECRET_KEY` largos y únicos (`make setup` ya lo hace).
-- `SEED_DEMO_USERS=false`.
+- Generar `SECRET_KEY` y `JWT_SECRET_KEY` largos (>= 32), únicos y distintos
+  (`make setup` / `scripts/preparar_env_produccion.py` ya lo hacen). Con
+  `APP_ENV=production` la API se niega a arrancar (`RuntimeError`) si faltan, son de
+  ejemplo, miden menos de 32 o son iguales.
+- `SEED_DEMO_USERS=false`, `SEED_DEMO_CATALOGOS=false` y `SEED_DEMO_PASSWORD` vacío: no
+  hay contraseñas ni usuarios demo en el código. Crea el primer administrador con
+  `flask --app wsgi create-admin` (contraseña >= `PASSWORD_MIN_LENGTH` = 8).
+- `ALLOW_PUBLIC_REGISTER=false` (default): las cuentas las crea un administrador
+  desde `/admin/usuarios` o la API.
+- `CORS_ORIGINS` vacío por defecto; si un navegador externo consume la API, define una
+  lista explícita de orígenes (no `*`) y solo por HTTPS.
+- `APP_ENV=production` y `SESSION_COOKIE_SECURE=true` (es el default en producción).
 - PostgreSQL (motor por defecto) con backups programados y un puerto de host distinto de 5432 (`POSTGRES_HOST_PORT=5433`).
 - Gunicorn con 2+ workers detrás de Nginx/Ngrok.
-- HTTPS obligatorio; restringir `CORS_ORIGINS`.
+- HTTPS obligatorio.
 - Mantener Flask/Gunicorn en `127.0.0.1`; nunca publicar el puerto 5000.
 - Con `TRUST_PROXY=true`, no exponer Flask directamente a Internet (un cliente podría
   falsificar `X-Forwarded-For`).
-- No versionar `.env`, `.run/`, `.tools/` ni datos/volúmenes de PostgreSQL.
+- No versionar `.env`, `.env.production`, `.run/`, `.tools/`, keystores/`keystore.properties`
+  ni datos/volúmenes de PostgreSQL.
 - Rotar `NGROK_AUTHTOKEN` si se filtra.
-- Firmar el APK release y distribuir por un canal controlado.
+- Firmar el APK release (keystore fuera del repositorio, en `~/.config/teqruta/`),
+  compilar con la URL HTTPS pública y distribuir por un canal controlado.
 
 ---
 
@@ -927,6 +972,6 @@ sin necesidad de WSL.
 Proyecto de **Desarrollo de Aplicaciones Móviles (DSY1105)**, Escuela de Informática y
 Telecomunicaciones, Duoc UC, para TEQMED SpA.
 
-Williams Contreras, Hans Morales, Martina Norambuena.
+Equipo académico del proyecto TeqRuta.
 
 Uso académico y demostrativo; no está integrado al ERP contable de TEQMED SpA.

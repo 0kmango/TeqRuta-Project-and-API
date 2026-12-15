@@ -6,8 +6,7 @@ Desarrollo de Aplicaciones Móviles** de **Duoc UC**.
 
 > **Aviso académico y de derechos**
 >
-> Este es un proyecto académico realizado por **tres estudiantes**:
-> **Hans Morales**, **Martina Norambuena** y **Williams Contreras**.
+> Este es un proyecto académico desarrollado por el **equipo del proyecto TeqRuta**.
 >
 > **© 2026 — Todos los derechos reservados.**
 > El código se publica únicamente con fines académicos, de evaluación y de portafolio.
@@ -75,11 +74,11 @@ las referencian como proyectos hermanos sigan funcionando.
 | Arquitectura app | MVVM + contenedor manual de dependencias |
 | Persistencia local | Room (SQLite) |
 | Red app | Retrofit 2.11 + OkHttp 4.12 + Gson |
-| Sesión | JWT en `SessionManager` |
+| Sesión | JWT y perfil cifrados con Android Keystore (AES/GCM) en `SecureSessionStore` |
 | Trabajo en segundo plano | WorkManager |
 | API | Flask 3 + Blueprints |
 | Persistencia API | **PostgreSQL** vía SQLAlchemy (se levanta y crea la base automáticamente) |
-| Seguridad | JWT + Bcrypt + RBAC |
+| Seguridad | JWT + Bcrypt + RBAC, secretos solo por entorno, sin credenciales en el código |
 | Panel web | Flask + Jinja2 + sesión/CSRF |
 | Túnel | Ngrok |
 | Despliegue | Docker Compose + Gunicorn + Nginx |
@@ -124,9 +123,25 @@ py -3 -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements-dev.txt
 
 Copy-Item .env.example .env
-# Edita .env y cambia SECRET_KEY y JWT_SECRET_KEY.
-# Para Ngrok agrega NGROK_AUTHTOKEN.
+```
 
+Edita `TeqRuta-API/.env` antes de arrancar:
+
+- Genera `SECRET_KEY` y `JWT_SECRET_KEY` aleatorias (mínimo 32 caracteres cada una):
+
+  ```powershell
+  .\.venv\Scripts\python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(48)); print('JWT_SECRET_KEY=' + secrets.token_urlsafe(48))"
+  ```
+
+- Define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) si quieres que el primer
+  arranque cree las cuentas base (`tecnico@`, `jefe@`, `gerencia@`, `admin@teqmed.cl`).
+  Si lo dejas vacío, crea un administrador después con la API/PostgreSQL ya iniciados:
+  `.\.venv\Scripts\python -m flask --app wsgi create-admin`.
+- Agrega `NGROK_AUTHTOKEN` solo si vas a publicar con Ngrok.
+
+Luego inicia la API:
+
+```powershell
 $env:FLASK_DEBUG = "false"
 .\.venv\Scripts\python run.py
 ```
@@ -174,30 +189,46 @@ Para detenerla:
 make detener
 ```
 
-### 5.4 Ejecutar la app en el emulador
+### 5.4 Ejecutar la app desde Android Studio (emulador o teléfono)
 
-Con la API corriendo en el PC:
+Con la API corriendo en el PC (terminal 1):
+
+1. Abre **Android Studio**.
+2. Selecciona **Open** y elige la carpeta `TeqRuta` del repositorio.
+3. Espera a que termine el **Gradle sync** (la primera vez descarga dependencias).
+4. Elige el emulador o el teléfono físico en la barra de dispositivos.
+5. Pulsa **Run** (▶). La app se compila, instala y abre.
+
+La misma app sirve para ambos sin recompilar ni cambiar `local.properties`:
+
+- **Emulador Android:** usa automáticamente `http://10.0.2.2:5000/` (alias del PC desde
+  el emulador). No requiere `adb reverse`.
+- **Teléfono físico por USB:** usa automáticamente `http://localhost:5000/`; ejecuta una
+  vez por conexión:
+
+  ```powershell
+  adb reverse tcp:5000 tcp:5000
+  ```
+
+En Android 17 (API 37, emulador reciente) la primera vez la app pide permiso de
+**red local** (`ACCESS_LOCAL_NETWORK`): pulsa **Allow** para que pueda llegar a
+`10.0.2.2` o `localhost`.
+
+También puedes compilar e instalar desde PowerShell sin abrir Android Studio:
 
 ```powershell
 cd TeqRuta
-
-adb reverse tcp:5000 tcp:5000
-
-$env:TEQRUTA_API_BASE_URL = "http://localhost:5000/"
-.\gradlew.bat :app:assembleDebug
 .\gradlew.bat :app:installDebug
 ```
 
-También puedes abrir la carpeta `TeqRuta` en Android Studio y ejecutar con **Run**.
+Si hay más de un dispositivo conectado, indica el destino con `adb -s <serial>` o usa
+**Run** de Android Studio. Antes de la primera app, asegúrate de tener usuarios creados
+(sección 7).
 
-> La configuración debug permite HTTP para `localhost` y `10.0.2.2`.
-> `10.0.2.2` es el alias del PC desde el emulador. Si usas esa opción, compila sin
-> `TEQRUTA_API_BASE_URL` para que se use el fallback.
+### 5.5 Ejecutar la app en un teléfono físico sin cable (HTTPS)
 
-### 5.5 Ejecutar la app en un teléfono físico
-
-Un teléfono físico no puede usar `localhost` ni `10.0.2.2`. Necesita una URL accesible
-por red. La opción recomendada es Ngrok con HTTPS:
+Sin USB el teléfono necesita una URL accesible por red; la opción recomendada es Ngrok
+con HTTPS:
 
 ```powershell
 # Terminal 1: API
@@ -214,7 +245,7 @@ Ngrok entrega una URL como:
 https://xxxx.ngrok-free.dev
 ```
 
-Compila la app con esa URL:
+Compila e instala la app con esa URL explícita:
 
 ```powershell
 cd TeqRuta
@@ -222,34 +253,42 @@ $env:TEQRUTA_API_BASE_URL = "https://xxxx.ngrok-free.dev/"
 .\gradlew.bat :app:assembleDebug
 ```
 
-Instala el APK en el teléfono. El APK release solo permite HTTPS; no uses HTTP claro
-para un dispositivo físico.
+La URL explícita tiene prioridad sobre la detección automática. Para distribución real
+usa HTTPS; no uses HTTP claro fuera de `localhost`/`10.0.2.2`.
 
 ---
 
 ## 6. Configuración de la URL de la API
 
-La URL se resuelve al compilar, en este orden:
+Una URL explícita se resuelve al compilar, en este orden:
 
 1. `-PteqrutaApiBaseUrl=https://mi-dominio.ngrok-free.dev/`
 2. Variable de entorno `TEQRUTA_API_BASE_URL`
 3. `TeqRuta/local.properties` → `teqrutaApiBaseUrl=...`
-4. Fallback: `http://10.0.2.2:5000/`
+4. **Modo automático** (si no hay ninguna URL explícita): en tiempo de ejecución la app
+   elige `http://10.0.2.2:5000/` en emulador Android y `http://localhost:5000/` en
+   teléfono físico por USB (con `adb reverse tcp:5000 tcp:5000`).
 
-Comprobar la URL embebida:
+Comprobar la URL configurada:
 
 ```powershell
 cd TeqRuta
 .\gradlew.bat :app:printApiBaseUrl
 ```
 
-Ejemplo de salida:
+Salida en modo automático:
+
+```text
+API_BASE_URL=AUTO (emulador=http://10.0.2.2:5000/, teléfono USB=http://localhost:5000/)
+```
+
+Salida con URL explícita:
 
 ```text
 API_BASE_URL=https://mi-dominio.ngrok-free.dev/
 ```
 
-La URL debe ser HTTPS para un teléfono físico y terminar en `/`.
+La URL explícita debe ser HTTPS si se usa en un teléfono físico sin USB y terminar en `/`.
 
 ### Ngrok y la cabecera especial
 
@@ -266,23 +305,26 @@ su página HTML de advertencia en lugar del JSON de la API.
 
 ---
 
-## 7. Usuarios demo
+## 7. Usuarios y datos iniciales
 
 La API arranca **sin datos de catálogo**: la flota, los destinos y la tarifa se
-cargan manualmente desde la app (“Nuevo Vehículo”) o el panel `/admin`. Solo se
-crean las cuentas base. Para sembrar el catálogo demo usa `SEED_DEMO_CATALOGOS=true`.
+cargan manualmente desde la app (“Nuevo Vehículo”, “Nuevo Destino”, “Actualizar”
+tarifa) o el panel `/admin`, siempre contra la API. Para sembrar un catálogo demo usa
+`SEED_DEMO_CATALOGOS=true`.
 
-Con `SEED_DEMO_USERS=true` (valor por defecto en desarrollo), la API crea:
+**No hay contraseñas escritas en el código.** Las cuentas base
+(`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`) solo
+se crean si defines `SEED_DEMO_USERS=true` **y** `SEED_DEMO_PASSWORD` con al menos 8
+caracteres; todos los usuarios base reciben esa contraseña de desarrollo. Si no la
+defines, la API no crea usuarios demo.
 
-| Correo | Contraseña | Rol |
-|---|---|---|
-| `tecnico@teqmed.cl` | `tecnico123` | técnico |
-| `jefe@teqmed.cl` | `jefe123` | jefe |
-| `gerencia@teqmed.cl` | `gerencia123` | gerencia |
-| `admin@teqmed.cl` | `admin123` | admin |
+Alternativas recomendadas:
 
-> Estas son las credenciales del `seed.py` de este repositorio. Si tu instalación usa
-> otra base de datos o un seed distinto, las credenciales pueden cambiar.
+- Crear un administrador real sin datos demo: `flask --app wsgi create-admin`
+  (pide correo, contraseña de mínimo 8 caracteres y nombre).
+- Crear el resto de cuentas desde `/admin` o `POST /api/mantenedores/usuarios`.
+- El registro público (`POST /api/auth/register`) está **deshabilitado por defecto**
+  (`ALLOW_PUBLIC_REGISTER=false`) y solo se habilita de forma explícita.
 
 ---
 
@@ -307,7 +349,8 @@ Roles disponibles:
 ### 8.2 Registrar un viaje (rol técnico)
 
 1. En la pantalla principal selecciona **Iniciar Nuevo Viaje**.
-2. Elige el **destino asignado**.
+2. Elige el **destino**, el **vehículo** y revisa la **tarifa vigente**: los tres
+   catálogos se cargan desde la API (con caché offline de respaldo).
 3. Ingresa el **odómetro inicial**.
 4. Toma la **foto de evidencia inicial** del odómetro.
 5. Presiona **Iniciar Viaje**.
@@ -353,9 +396,9 @@ Estados de aprobación habituales:
 
 ### 8.5 Aprobación y observaciones
 
-El jefe o admin puede aprobar u observar un viaje. En la app, la pantalla de jefatura
-actualiza el estado local; para dejar el cambio registrado en el servidor usa el panel
-web `/admin` o el endpoint:
+El jefe o admin puede aprobar u observar un viaje. La pantalla de jefatura de la app
+consulta `GET /api/viajes?estado=PENDIENTE` y registra la decisión directamente en el
+servidor con el endpoint (también disponible desde `/admin`):
 
 ```http
 PATCH /api/viajes/<uuid>/aprobacion
@@ -377,9 +420,10 @@ Para observar:
 
 Jefe, gerencia y admin pueden consultar:
 
-- reporte mensual,
-- desviaciones,
-- exportación CSV.
+- reporte mensual por período (selector de año/mes en la app),
+- desviaciones sobre el umbral configurado,
+- exportación CSV real descargada desde la API (`CsvDownloader`, con archivo y
+  mensaje de error visibles en la app).
 
 En la API:
 
@@ -423,7 +467,7 @@ CSRF en cada `POST`.
 | POST | `/api/auth/login` | público |
 | GET | `/api/auth/me` | autenticado |
 | POST | `/api/auth/logout` | autenticado |
-| POST | `/api/auth/register` | público |
+| POST | `/api/auth/register` | deshabilitado por defecto (`ALLOW_PUBLIC_REGISTER=false`) |
 | GET | `/api/auth/config` | público |
 
 ### Viajes
@@ -475,12 +519,21 @@ cd TeqRuta
 .\gradlew.bat :app:assembleDebug
 ```
 
-Resultado de referencia: **10 pruebas unitarias, 0 fallos**.
+Resultado de referencia: **20 pruebas unitarias, 0 fallos** (5/5 en
+`ExampleUnitTest` + 11/11 en `ApiIntegrationTest` + 4/4 en `ApiConfigTest`).
 
-APK generado:
+APK debug generado:
 
 ```text
 TeqRuta/app/build/outputs/apk/debug/app-debug.apk
+```
+
+APK release firmado (ver sección de firma en `TeqRuta/README.md`):
+
+```powershell
+cd TeqRuta
+.\gradlew.bat :app:assembleRelease
+# Salida: app/build/outputs/apk/release/app-release.apk
 ```
 
 ### API
@@ -490,8 +543,10 @@ cd TeqRuta-API
 .\.venv\Scripts\python -m pytest
 ```
 
-Resultado de referencia: **todas las pruebas pasan** en Windows y Linux (la suite usa
-SQLite en memoria, así que no requiere PostgreSQL para ejecutarse).
+Resultado de referencia: **65 pruebas pasan** en Windows y Linux. Por defecto la suite
+usa SQLite en memoria; para correrla contra PostgreSQL real define
+`TEST_DATABASE_URL=postgresql+psycopg://teqruta:teqruta@127.0.0.1:5433/teqruta_test`
+(base de pruebas aparte, se crea automáticamente si falta).
 
 Smoke local:
 
@@ -502,7 +557,9 @@ make smoke-local
 python scripts/tunel.py smoke --base-url http://127.0.0.1:5000
 ```
 
-Resultado de referencia: **12/12 verificaciones OK**.
+Resultado de referencia: **12/12 verificaciones OK** (el script exige
+`TEQRUTA_SMOKE_TECH_PASSWORD` y `TEQRUTA_SMOKE_ADMIN_PASSWORD`, o bien
+`SEED_DEMO_PASSWORD`, y no contiene credenciales en el código).
 
 ---
 
@@ -510,27 +567,49 @@ Resultado de referencia: **12/12 verificaciones OK**.
 
 | Síntoma | Causa / solución |
 |---|---|
-| `401` al iniciar sesión | Verifica `/api/health`, que la base tenga seed y usa las credenciales `@teqmed.cl` |
+| `401` al iniciar sesión | Verifica `/api/health` y que la cuenta exista: créala con `flask --app wsgi create-admin` (mínimo 8 caracteres) o habilita `SEED_DEMO_PASSWORD` >= 8 antes de arrancar la API |
 | La API no levanta la base (`No hay PostgreSQL disponible...`) | Revisa internet (el modo portable descarga los binarios la primera vez) o levanta uno con `make db-postgres` y ajusta `DATABASE_URL`/`POSTGRES_PORT`. |
-| La app no conecta | La API debe estar corriendo y la URL debe ser accesible desde el dispositivo |
-| `10.0.2.2` no responde | Prueba `adb reverse tcp:5000 tcp:5000` y compila con `http://localhost:5000/` |
+| La app no conecta | La API debe estar corriendo. En emulador usa sola `10.0.2.2:5000`; en teléfono por USB ejecuta `adb reverse tcp:5000 tcp:5000` (la app usa `localhost:5000`) |
+| `10.0.2.2` no responde en emulador | Verifica `/api/health` en el PC y acepta el permiso de red local (Android 17 / API 37) cuando la app lo pida |
+| El teléfono físico no conecta por USB | Ejecuta `adb reverse tcp:5000 tcp:5000` con la API corriendo; si no hay cable usa una URL HTTPS (Ngrok) explícita |
 | `CLEARTEXT communication not permitted` | Usa HTTPS o una URL permitida en `network_security_config.xml` de debug |
 | Ngrok devuelve HTML | La app ya envía `Ngrok-Skip-Browser-Warning`; verifica que el túnel apunte al puerto 5000 |
 | Cambió la URL de Ngrok | Recompila el APK con la nueva URL |
 | `SDK location not found` | Abre el proyecto en Android Studio o crea `TeqRuta/local.properties` con `sdk.dir=...` |
 | `make` no existe en Windows | Usa PowerShell con `python run.py`, o instala WSL |
 | Error `chmod 0o600` en pytest | Ya no ocurre: la verificación de permisos POSIX se omite en Windows/NTFS |
-| La app funciona en emulador pero no en físico | El físico necesita una URL HTTPS pública, no `localhost` ni `10.0.2.2` |
+| La app funciona en emulador pero no en físico | Por USB falta `adb reverse tcp:5000 tcp:5000`; sin cable necesita una URL HTTPS pública explícita |
 
 ---
 
 ## 12. Seguridad y buenas prácticas
 
-- No versionar `.env`, `local.properties`, `.venv/`, `.tools/`, `.run/` ni datos/volúmenes de PostgreSQL.
+- No versionar `.env`, `local.properties`, keystores/`keystore.properties`, `.venv/`,
+  `.tools/`, `.run/` ni datos/volúmenes de PostgreSQL.
+- **Secretos por entorno, nunca en el código:** `SECRET_KEY` y `JWT_SECRET_KEY` no
+  tienen default. En desarrollo `create_app` genera secretos aleatorios efímeros; en
+  producción (`APP_ENV=production`) la API se niega a arrancar con `RuntimeError` si
+  faltan, son de ejemplo, miden menos de 32 caracteres o son iguales. Genéralos con
+  `scripts/preparar_env_produccion.py`.
+- **Contraseñas:** mínimo 8 caracteres (`PASSWORD_MIN_LENGTH`) en registro, panel y
+  cambiadores de usuarios. Se almacenan con Bcrypt; no hay usuarios ni claves demo en
+  el código. `SEED_DEMO_USERS=true` solo crea cuentas si `SEED_DEMO_PASSWORD` tiene 8+
+  caracteres. En `TestingConfig` el seed de usuarios demo está desactivado y las
+  pruebas crean usuarios con contraseñas aleatorias.
+- **Registro público deshabilitado** por defecto (`ALLOW_PUBLIC_REGISTER=false`); las
+  cuentas las crea un administrador o `flask --app wsgi create-admin`.
+- **CORS vacío por defecto** (`CORS_ORIGINS=`), porque la app Android no envía
+  `Origin`. Si se necesita un navegador externo, define una lista separada por comas o
+  `*` solo en desarrollo.
+- **App Android:** sesión y JWT cifrados con Android Keystore (AES/GCM), sin
+  credenciales ni patentes por defecto en el código, `allowBackup=false`,
+  `network_security_config.xml` con tráfico claro permitido solo para `10.0.2.2`,
+  `localhost` y `127.0.0.1`; cualquier otro host debe usar HTTPS.
+- **APK firmado:** keystore y `keystore.properties` fuera del repositorio
+  (`~/.config/teqruta/`), nunca en Git; distribuir el release por un canal controlado.
 - Mantener Flask en `127.0.0.1` y publicar solo mediante Ngrok, Nginx u otro proxy HTTPS.
-- Usar `SEED_DEMO_USERS=false` en producción.
+- Usar `SEED_DEMO_USERS=false` y `SEED_DEMO_CATALOGOS=false` en producción.
 - Rotar `NGROK_AUTHTOKEN` si se filtra.
-- Firmar el APK release y distribuirlo por un canal controlado.
 - No exponer el puerto 5000 directamente a Internet.
 
 ---
@@ -540,11 +619,7 @@ Resultado de referencia: **12/12 verificaciones OK**.
 **Proyecto académico:** DSY1105 — Desarrollo de Aplicaciones Móviles, Escuela de
 Informática y Telecomunicaciones, Duoc UC, para TEQMED SpA.
 
-**Autores:**
-
-- Hans Morales
-- Martina Norambuena
-- Williams Contreras
+**Autores:** equipo académico del proyecto TeqRuta.
 
 **© 2026 — Todos los derechos reservados.**
 

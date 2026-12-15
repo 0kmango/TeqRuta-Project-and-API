@@ -21,8 +21,8 @@ data class Viaje(
     val longitudInicio: Double? = null,
     val latitudFin: Double? = null,
     val longitudFin: Double? = null,
-    val tecnicoEmail: String = "hans.morales@teqmed.cl",
-    val vehiculoPatente: String = "HK-8932",
+    val tecnicoEmail: String,
+    val vehiculoPatente: String,
     var sincronizado: Boolean = false,
     var estadoAprobacion: String = "PENDIENTE", // PENDIENTE, APROBADO, OBSERVADO
     val observacionJefe: String = "",

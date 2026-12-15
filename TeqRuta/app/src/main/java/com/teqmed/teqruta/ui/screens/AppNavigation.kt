@@ -11,20 +11,43 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.*
+import com.teqmed.teqruta.TeqRutaApp
 import com.teqmed.teqruta.data.SessionManager
 import com.teqmed.teqruta.viewmodel.ViajeViewModel
+import kotlinx.coroutines.launch
+
+private fun dashboardRouteForRole(role: String): String = when (role.trim().lowercase()) {
+    "tecnico" -> "tecnico_dashboard"
+    "jefe" -> "jefe_dashboard"
+    "gerencia" -> "gerencia_dashboard"
+    "admin" -> "admin_dashboard"
+    else -> "login"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppNavigation(viewModel: ViajeViewModel) {
+    val context = LocalContext.current
+    val app = context.applicationContext as TeqRutaApp
+    val scope = rememberCoroutineScope()
+
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: "login"
+
+    // Restaura la sesión cifrada (si sigue vigente) al abrir la app.
+    val startDestination = remember {
+        if (SessionManager.isLoggedIn()) {
+            dashboardRouteForRole(SessionManager.currentRole)
+        } else {
+            "login"
+        }
+    }
 
     var showLogoutDialog by remember { mutableStateOf(false) }
 
@@ -91,12 +114,13 @@ fun AppNavigation(viewModel: ViajeViewModel) {
             modifier = Modifier
                 .padding(paddingValues)
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
         ) {
-            NavHost(navController = navController, startDestination = "login") {
+            NavHost(navController = navController, startDestination = startDestination) {
                 composable("login") { LoginScreen(navController) }
                 composable("tecnico_dashboard") { TecnicoDashboard(viewModel) }
                 composable("jefe_dashboard") { JefeDashboard(viewModel) }
-                composable("gerencia_dashboard") { GerenciaDashboard() }
+                composable("gerencia_dashboard") { GerenciaDashboard(viewModel) }
                 composable("admin_dashboard") { AdminDashboard(viewModel) }
             }
         }
@@ -111,9 +135,13 @@ fun AppNavigation(viewModel: ViajeViewModel) {
                 Button(
                     onClick = {
                         showLogoutDialog = false
-                        SessionManager.logout()
-                        navController.navigate("login") {
-                            popUpTo(0) { inclusive = true }
+                        scope.launch {
+                            // Notifica al backend (best-effort) y limpia la sesión cifrada.
+                            app.container.authRepository.logout()
+                            viewModel.reset()
+                            navController.navigate("login") {
+                                popUpTo(0) { inclusive = true }
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)

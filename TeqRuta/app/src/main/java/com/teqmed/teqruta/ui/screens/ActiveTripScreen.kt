@@ -64,18 +64,30 @@ fun InitialTripScreen(viewModel: ViajeViewModel) {
     val haptic = LocalHapticFeedback.current
 
     val rutaActual by viewModel.rutaSeleccionada.collectAsState()
+    val vehiculoActual by viewModel.vehiculoPatente.collectAsState()
     val odoInicio by viewModel.odometroInicio.collectAsState()
     val odoInicioError by viewModel.odometroInicioError.collectAsState()
     val fotoInicioBitmap by viewModel.fotoInicioBitmap.collectAsState()
 
-    val rutas = listOf(
-        "Santiago - Rancagua (Clínica RedSalud)",
-        "Chillán - Los Ángeles (Hospital Clínico)",
-        "Valparaíso - Viña del Mar (Centro Médico)",
-        "Concepción - Talcahuano (Clínica Biobío)"
-    )
-    var expanded by remember { mutableStateOf(false) }
+    // Catálogo 100% desde la API (con caché offline de respaldo).
+    val destinos by viewModel.destinos.collectAsState()
+    val destinosCargando by viewModel.destinosCargando.collectAsState()
+    val destinosError by viewModel.destinosError.collectAsState()
+    val vehiculos by viewModel.vehiculos.collectAsState()
+    val vehiculosCargando by viewModel.vehiculosCargando.collectAsState()
+    val vehiculosError by viewModel.vehiculosError.collectAsState()
+    val tarifa by viewModel.tarifa.collectAsState()
+    val tarifaCargando by viewModel.tarifaCargando.collectAsState()
+    val tarifaError by viewModel.tarifaError.collectAsState()
+
+    LaunchedEffect(Unit) { viewModel.cargarCatalogos() }
+
+    var expandedDestino by remember { mutableStateOf(false) }
+    var expandedVehiculo by remember { mutableStateOf(false) }
     var isTouched by remember { mutableStateOf(false) }
+
+    val destinosActivos = remember(destinos) { destinos.filter { it.activo } }
+    val vehiculosActivos = remember(vehiculos) { vehiculos.filter { it.activo } }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
@@ -146,16 +158,22 @@ fun InitialTripScreen(viewModel: ViajeViewModel) {
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = it }
+                    expanded = expandedDestino,
+                    onExpandedChange = { if (destinosActivos.isNotEmpty()) expandedDestino = it }
                 ) {
                     OutlinedTextField(
                         value = rutaActual,
                         onValueChange = {},
                         readOnly = true,
-                        placeholder = { Text("Seleccione Ruta Médica") },
+                        enabled = destinosActivos.isNotEmpty(),
+                        placeholder = {
+                            Text(
+                                if (destinosCargando && destinosActivos.isEmpty()) "Cargando destinos..."
+                                else "Seleccione un destino del catálogo"
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedDestino) },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
@@ -163,24 +181,92 @@ fun InitialTripScreen(viewModel: ViajeViewModel) {
                         textStyle = MaterialTheme.typography.bodyMedium
                     )
                     ExposedDropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false }
+                        expanded = expandedDestino,
+                        onDismissRequest = { expandedDestino = false }
                     ) {
-                        rutas.forEach { ruta ->
+                        destinosActivos.forEach { destino ->
                             DropdownMenuItem(
-                                text = { Text(ruta, style = MaterialTheme.typography.bodyMedium) },
+                                text = {
+                                    Column {
+                                        Text(destino.nombre, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "${FormatUtils.formatDecimal(destino.distanciaOficialKm)} km oficiales",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
                                 onClick = {
-                                    viewModel.onRutaChange(ruta)
-                                    expanded = false
+                                    viewModel.onRutaChange(destino.nombre)
+                                    expandedDestino = false
                                 }
                             )
                         }
                     }
                 }
+
+                if (destinosCargando) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Cargando destinos desde la API...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                destinosError?.let { error ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = if (destinosActivos.isEmpty()) error else "No se pudo refrescar el catálogo: $error",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            TextButton(onClick = { viewModel.cargarCatalogos() }) {
+                                Text("Reintentar")
+                            }
+                        }
+                    }
+                }
+
+                if (!destinosCargando && destinosError == null && destinosActivos.isEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "No hay destinos activos en el catálogo. Solicite al administrador que registre uno.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                val destinoSeleccionado = destinosActivos.firstOrNull { it.nombre == rutaActual }
+                if (destinoSeleccionado != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = buildString {
+                            append("Distancia oficial: ${FormatUtils.formatDecimal(destinoSeleccionado.distanciaOficialKm)} km")
+                            val detalleUbicacion = listOfNotNull(
+                                destinoSeleccionado.comuna,
+                                destinoSeleccionado.region
+                            ).filter { it.isNotBlank() }.joinToString(", ")
+                            if (detalleUbicacion.isNotBlank()) append(" · $detalleUbicacion")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
-        // --- SECCIÓN 2: ODOMETRÍA & EVIDENCIA FOTOGRÁFICA (Con vista previa compacta y botón de retoma) ---
+        // --- SECCIÓN 2: VEHÍCULO DE LA FLOTA ---
         ElevatedCard(
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -189,7 +275,168 @@ fun InitialTripScreen(viewModel: ViajeViewModel) {
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = "2. Odometría & Evidencia Inicial",
+                    text = "2. Vehículo de la Flota",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                ExposedDropdownMenuBox(
+                    expanded = expandedVehiculo,
+                    onExpandedChange = { if (vehiculosActivos.isNotEmpty()) expandedVehiculo = it }
+                ) {
+                    OutlinedTextField(
+                        value = vehiculoActual,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = vehiculosActivos.isNotEmpty(),
+                        placeholder = {
+                            Text(
+                                if (vehiculosCargando && vehiculosActivos.isEmpty()) "Cargando flota..."
+                                else "Seleccione un vehículo"
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Outlined.DirectionsCar, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedVehiculo) },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expandedVehiculo,
+                        onDismissRequest = { expandedVehiculo = false }
+                    ) {
+                        vehiculosActivos.forEach { vehiculo ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            "${vehiculo.patente} (${vehiculo.modelo})",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            "Rendimiento ${FormatUtils.formatDecimal(vehiculo.rendimiento)} km/L · ${FormatUtils.formatNumber(vehiculo.kilometrajeActual)} km",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    viewModel.onVehiculoChange("${vehiculo.patente} (${vehiculo.modelo})")
+                                    expandedVehiculo = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (vehiculosCargando) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Cargando flota desde la API...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                vehiculosError?.let { error ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = if (vehiculosActivos.isEmpty()) error else "No se pudo refrescar la flota: $error",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            TextButton(onClick = { viewModel.cargarCatalogos() }) {
+                                Text("Reintentar")
+                            }
+                        }
+                    }
+                }
+
+                if (!vehiculosCargando && vehiculosError == null && vehiculosActivos.isEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "No hay vehículos activos en la flota. Solicite al administrador que registre uno.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // --- TARIFA VIGENTE (desde la API) ---
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.LocalGasStation,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    val tarifaActual = tarifa
+                    Text(
+                        text = when {
+                            tarifaActual != null -> "Tarifa vigente: ${FormatUtils.formatCurrency(tarifaActual.precioPorLitro)} / L"
+                            tarifaCargando -> "Cargando tarifa vigente..."
+                            else -> "Tarifa vigente no disponible"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    when {
+                        tarifaActual != null && tarifaActual.fuente.isNotBlank() -> Text(
+                            text = "Fuente: ${tarifaActual.fuente}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        tarifaError != null -> Text(
+                            text = tarifaError ?: "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                if (tarifaError != null) {
+                    TextButton(onClick = { viewModel.cargarTarifa() }) {
+                        Text("Reintentar", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
+        // --- SECCIÓN 3: ODOMETRÍA & EVIDENCIA FOTOGRÁFICA (Con vista previa compacta y botón de retoma) ---
+        ElevatedCard(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "3. Odometría & Evidencia Inicial",
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
@@ -224,7 +471,9 @@ fun InitialTripScreen(viewModel: ViajeViewModel) {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        val canStart = odoInicio.isNotEmpty() && odoInicioError == null && fotoInicioBitmap != null
+        val canStart = rutaActual.isNotBlank() &&
+            com.teqmed.teqruta.data.network.ApiConfig.normalizarPatente(vehiculoActual).isNotBlank() &&
+            odoInicio.isNotEmpty() && odoInicioError == null && fotoInicioBitmap != null
 
         Button(
             onClick = {
@@ -262,11 +511,14 @@ fun InProgressScreen(viewModel: ViajeViewModel) {
 
     val eventos by viewModel.eventos.collectAsState()
     val eventoInput by viewModel.eventoInput.collectAsState()
-    val fotoBitacoraActual by viewModel.fotoPeajeActual.collectAsState()
+    val fotoBitacoraActual by viewModel.fotoBitacoraActual.collectAsState()
 
     val odoFin by viewModel.odometroFin.collectAsState()
     val odoFinError by viewModel.odometroFinError.collectAsState()
     val fotoFinBitmap by viewModel.fotoFinBitmap.collectAsState()
+
+    val rutaActual by viewModel.rutaSeleccionada.collectAsState()
+    val vehiculoActual by viewModel.vehiculoPatente.collectAsState()
 
     var isPeajeTouched by remember { mutableStateOf(false) }
     var isFinTouched by remember { mutableStateOf(false) }
@@ -306,6 +558,23 @@ fun InProgressScreen(viewModel: ViajeViewModel) {
     ) { isGranted ->
         if (isGranted) {
             finCameraLauncher.launch(null)
+        }
+    }
+
+    val bitacoraCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap: Bitmap? ->
+        if (bitmap != null) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            viewModel.onFotoBitacoraTomada(bitmap)
+        }
+    }
+
+    val bitacoraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            bitacoraCameraLauncher.launch(null)
         }
     }
 
@@ -551,7 +820,7 @@ fun InProgressScreen(viewModel: ViajeViewModel) {
                             Box(modifier = Modifier.fillMaxWidth().height(110.dp)) {
                                 CapturedImagePreview(
                                     bitmap = fotoBitacoraActual,
-                                    onTakeClick = { peajePermissionLauncher.launch(Manifest.permission.CAMERA) },
+                                    onTakeClick = { bitacoraPermissionLauncher.launch(Manifest.permission.CAMERA) },
                                     label = if (fotoBitacoraActual != null) "Foto Evidencia Capturada (Tocar para repetir)" else "Tomar Foto Evidencia"
                                 )
                             }
@@ -677,7 +946,9 @@ fun InProgressScreen(viewModel: ViajeViewModel) {
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            val canFinish = odoFin.isNotEmpty() && odoFinError == null && fotoFinBitmap != null
+            val canFinish = rutaActual.isNotBlank() &&
+                com.teqmed.teqruta.data.network.ApiConfig.normalizarPatente(vehiculoActual).isNotBlank() &&
+                odoFin.isNotEmpty() && odoFinError == null && fotoFinBitmap != null
 
             Button(
                 onClick = {
@@ -707,20 +978,29 @@ fun InProgressScreen(viewModel: ViajeViewModel) {
 @Composable
 fun FinishedScreen(viewModel: ViajeViewModel) {
     val haptic = LocalHapticFeedback.current
-    val ultimaSincronizacion by remember { mutableStateOf("Hace un momento") }
+    val syncEstado by viewModel.syncEstado.collectAsState()
+
+    val sincronizado = syncEstado.status == com.teqmed.teqruta.viewmodel.SyncStatus.SYNCED
+    val sincronizando = syncEstado.status == com.teqmed.teqruta.viewmodel.SyncStatus.SYNCING
+    val colorEstado = when {
+        sincronizado -> SuccessGreen
+        sincronizando -> MaterialTheme.colorScheme.primary
+        else -> ErrorRed
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
-            Icons.Default.CheckCircle,
-            contentDescription = "Éxito",
-            tint = SuccessGreen,
+            imageVector = if (sincronizado) Icons.Default.CheckCircle else Icons.Default.Save,
+            contentDescription = if (sincronizado) "Sincronizado" else "Guardado en el dispositivo",
+            tint = if (sincronizado) SuccessGreen else MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(110.dp)
         )
 
@@ -736,7 +1016,11 @@ fun FinishedScreen(viewModel: ViajeViewModel) {
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = "Registro correctamente guardado y sincronizado.",
+            text = when {
+                sincronizando -> "Guardando el viaje y sincronizando con el servidor..."
+                sincronizado -> "El viaje quedó guardado y sincronizado con el servidor."
+                else -> "El viaje quedó guardado en el dispositivo y está pendiente de sincronización."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -745,7 +1029,7 @@ fun FinishedScreen(viewModel: ViajeViewModel) {
         Spacer(modifier = Modifier.height(16.dp))
 
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            color = colorEstado.copy(alpha = 0.10f),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -753,23 +1037,38 @@ fun FinishedScreen(viewModel: ViajeViewModel) {
                 modifier = Modifier.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Default.CloudSync,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
+                if (sincronizando) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp,
+                        color = colorEstado
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (sincronizado) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                        contentDescription = null,
+                        tint = colorEstado,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Sincronización automática activa",
+                        text = when (syncEstado.status) {
+                            com.teqmed.teqruta.viewmodel.SyncStatus.SYNCED -> "Sincronización completada"
+                            com.teqmed.teqruta.viewmodel.SyncStatus.SYNCING -> "Sincronizando..."
+                            com.teqmed.teqruta.viewmodel.SyncStatus.PENDING -> "Sincronización pendiente"
+                            com.teqmed.teqruta.viewmodel.SyncStatus.IDLE -> "Estado de sincronización"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Última vez: $ultimaSincronizacion",
+                        text = syncEstado.mensaje.ifBlank {
+                            "El envío se reintentará automáticamente cuando haya conexión."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -777,7 +1076,24 @@ fun FinishedScreen(viewModel: ViajeViewModel) {
             }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        if (!sincronizado) {
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.sincronizarPendientes()
+                },
+                enabled = !sincronizando,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Reintentar sincronización")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
 
         Button(
             onClick = {

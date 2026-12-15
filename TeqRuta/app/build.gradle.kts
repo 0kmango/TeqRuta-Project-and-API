@@ -7,9 +7,12 @@ plugins {
     id("com.google.devtools.ksp") version "2.3.6"
 }
 
-// Prioridad: -PteqrutaApiBaseUrl > TEQRUTA_API_BASE_URL > local.properties > 10.0.2.2:5000.
+// Prioridad: -PteqrutaApiBaseUrl > TEQRUTA_API_BASE_URL > local.properties > modo automático.
+// En modo automático (API_BASE_URL vacío) la app elige en tiempo de ejecución:
+//   - Emulador Android: http://10.0.2.2:5000/
+//   - Teléfono físico por USB: http://localhost:5000/ (con `adb reverse tcp:5000 tcp:5000`)
 // `scripts/tunel.py` del proyecto TeqRuta-API escribe local.properties con la URL
-// HTTPS pública de Ngrok; así la app nunca necesita conocer el puerto interno.
+// HTTPS pública de Ngrok; esa URL explícita se usa en cualquier dispositivo.
 val localPropertiesText = providers.fileContents(
     rootProject.layout.projectDirectory.file("local.properties")
 ).asText.orNull
@@ -24,10 +27,17 @@ val apiBaseUrl: String = (
     project.findProperty("teqrutaApiBaseUrl") as String?
         ?: envApiBaseUrl
         ?: localProperties.getProperty("teqrutaApiBaseUrl")
-        ?: "http://10.0.2.2:5000/"
-).trim().let { if (it.endsWith("/")) it else "$it/" }
+)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?.let { if (it.endsWith("/")) it else "$it/" }
+    ?: ""
 
-require(apiBaseUrl.startsWith("http://") || apiBaseUrl.startsWith("https://")) {
+require(
+    apiBaseUrl.isEmpty() ||
+        apiBaseUrl.startsWith("http://") ||
+        apiBaseUrl.startsWith("https://")
+) {
     "teqrutaApiBaseUrl debe empezar con http:// o https:// (valor actual: $apiBaseUrl)"
 }
 
@@ -46,7 +56,13 @@ val sentryDsn: String = (
 tasks.register("printApiBaseUrl") {
     inputs.property("apiBaseUrl", apiBaseUrl)
     doLast {
-        println("API_BASE_URL=${inputs.properties["apiBaseUrl"]}")
+        val configurada = inputs.properties["apiBaseUrl"] as String
+        val efectiva = if (configurada.isEmpty()) {
+            "AUTO (emulador=http://10.0.2.2:5000/, teléfono USB=http://localhost:5000/)"
+        } else {
+            configurada
+        }
+        println("API_BASE_URL=$efectiva")
     }
 }
 

@@ -27,12 +27,9 @@
   </form>
 
   <div class="auth-help">
-    {% if config.SEED_DEMO_USERS and config.APP_ENV != 'production' %}
-    <strong>Acceso demo:</strong> <code>admin@teqmed.cl</code> / <code>admin123</code><br>
+    Ingresa con las credenciales creadas por el administrador del sistema
+    (<code>flask --app wsgi create-admin</code> o panel de usuarios).
     También pueden ingresar jefatura y gerencia.
-    {% else %}
-    Usa las credenciales creadas por el administrador del sistema.
-    {% endif %}
   </div>
 </div>
 {% endblock %}

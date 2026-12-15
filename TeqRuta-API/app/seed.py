@@ -1,7 +1,10 @@
 """Datos iniciales para desarrollo y demostración académica.
 
 Por defecto la API solo crea los **usuarios base** (técnico, jefe, gerencia y
-admin). La flota, los destinos y la tarifa base quedan **vacíos** para cargarlos
+admin) cuando se define ``SEED_DEMO_PASSWORD`` en el entorno (mínimo 8
+caracteres). No hay contraseñas escritas en el código fuente.
+
+La flota, los destinos y la tarifa base quedan **vacíos** para cargarlos
 manualmente desde la app Android o el panel ``/admin`` (requisito del proyecto:
 empezar sin datos de catálogo).
 
@@ -11,40 +14,41 @@ Si necesitas el catálogo demo para alguna demostración, define
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 
 from .extensions import db
 from .models import Destination, Tariff, User, Vehicle
 from .security import hash_password
 
+logger = logging.getLogger(__name__)
+
+# Usuarios base de desarrollo. La contraseña se toma de SEED_DEMO_PASSWORD; nunca
+# se almacena en este archivo ni se versiona en el repositorio.
 DEMO_USERS = [
     {
         "email": "tecnico@teqmed.cl",
-        "password": "tecnico123",
-        "nombre": "Hans Morales",
+        "nombre": "Técnico de Servicio",
         "rol": "tecnico",
         "cargo": "Técnico de Servicio",
-        "vehiculo_asignado": "HK-8932",
+        "vehiculo_asignado": None,
     },
     {
         "email": "jefe@teqmed.cl",
-        "password": "jefe123",
-        "nombre": "Martina Norambuena",
+        "nombre": "Jefatura de Servicio Técnico",
         "rol": "jefe",
         "cargo": "Jefe de Servicio Técnico",
         "vehiculo_asignado": None,
     },
     {
         "email": "gerencia@teqmed.cl",
-        "password": "gerencia123",
-        "nombre": "Williams Contreras",
+        "nombre": "Gerencia y Finanzas",
         "rol": "gerencia",
         "cargo": "Gerencia y Finanzas",
         "vehiculo_asignado": None,
     },
     {
         "email": "admin@teqmed.cl",
-        "password": "admin123",
         "nombre": "Administrador TeqMed",
         "rol": "admin",
         "cargo": "Administrador del Sistema",
@@ -54,14 +58,14 @@ DEMO_USERS = [
 
 DEMO_VEHICLES = [
     {
-        "patente": "HK-8932",
+        "patente": "CD-1101",
         "modelo": "Toyota Hilux 2.8",
         "rendimiento_km_l": 11.5,
         "kilometraje_actual": 84210,
         "tecnico_email": "tecnico@teqmed.cl",
     },
     {
-        "patente": "CJ-4521",
+        "patente": "CD-1102",
         "modelo": "Chevrolet D-Max",
         "rendimiento_km_l": 10.2,
         "kilometraje_actual": 61780,
@@ -116,28 +120,36 @@ DEMO_DESTINATIONS = [
 def seed_database(app) -> None:
     """Crea los usuarios base y, opcionalmente, el catálogo demo si no existen.
 
-    Los usuarios se crean siempre que ``SEED_DEMO_USERS`` esté activo. La flota,
-    los destinos y la tarifa base solo se siembran si ``SEED_DEMO_CATALOGOS``
-    está activo; por defecto el catálogo arranca vacío para cargarse a mano.
+    - Usuarios: solo si ``SEED_DEMO_USERS`` está activo y ``SEED_DEMO_PASSWORD``
+      tiene al menos 8 caracteres (no se crean cuentas con claves débiles).
+    - Catálogo: solo si ``SEED_DEMO_CATALOGOS`` está activo.
     """
 
     with app.app_context():
         changed = False
 
-        for item in DEMO_USERS:
-            if User.query.filter_by(email=item["email"]).first() is None:
-                db.session.add(
-                    User(
-                        email=item["email"],
-                        password_hash=hash_password(item["password"]),
-                        nombre=item["nombre"],
-                        rol=item["rol"],
-                        cargo=item["cargo"],
-                        vehiculo_asignado=item["vehiculo_asignado"],
-                        activo=True,
-                    )
+        if app.config.get("SEED_DEMO_USERS"):
+            password = str(app.config.get("SEED_DEMO_PASSWORD") or "")
+            if len(password) < 8:
+                logger.warning(
+                    "SEED_DEMO_USERS activo pero SEED_DEMO_PASSWORD no está definida "
+                    "o tiene menos de 8 caracteres: no se crean usuarios demo."
                 )
-                changed = True
+            else:
+                for item in DEMO_USERS:
+                    if User.query.filter_by(email=item["email"]).first() is None:
+                        db.session.add(
+                            User(
+                                email=item["email"],
+                                password_hash=hash_password(password),
+                                nombre=item["nombre"],
+                                rol=item["rol"],
+                                cargo=item["cargo"],
+                                vehiculo_asignado=item["vehiculo_asignado"],
+                                activo=True,
+                            )
+                        )
+                        changed = True
 
         if app.config.get("SEED_DEMO_CATALOGOS"):
             for item in DEMO_VEHICLES:

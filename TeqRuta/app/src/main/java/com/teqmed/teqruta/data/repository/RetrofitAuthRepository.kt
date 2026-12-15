@@ -32,7 +32,8 @@ class RetrofitAuthRepository(
                         email = data.user.email,
                         nombre = data.user.nombre.orEmpty(),
                         cargo = data.user.cargo.orEmpty(),
-                        vehiculoAsignado = data.user.vehiculoAsignado
+                        vehiculoAsignado = data.user.vehiculoAsignado,
+                        expiresInSeconds = data.expiresIn
                     )
                     LoginResult.Success(data.user.rol)
                 }
@@ -41,5 +42,12 @@ class RetrofitAuthRepository(
             SessionManager.logout()
             LoginResult.Error(ApiErrorParser.message(e))
         }
+    }
+
+    override suspend fun logout() {
+        if (!SessionManager.token.isNullOrBlank()) {
+            runCatching { service.logout() }
+        }
+        SessionManager.logout()
     }
 }

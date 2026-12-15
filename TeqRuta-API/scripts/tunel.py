@@ -453,9 +453,28 @@ def _resultado(nombre: str, ok: bool, detalle: str) -> dict:
     return {"nombre": nombre, "ok": ok, "detalle": detalle}
 
 
+def _credenciales_smoke() -> dict[str, str]:
+    """Lee las credenciales del smoke desde variables de entorno.
+
+    No hay contraseñas en el código. Orden:
+    1. TEQRUTA_SMOKE_TECH_EMAIL / TEQRUTA_SMOKE_TECH_PASSWORD y
+       TEQRUTA_SMOKE_ADMIN_EMAIL / TEQRUTA_SMOKE_ADMIN_PASSWORD.
+    2. Fallback a SEED_DEMO_PASSWORD (entorno de desarrollo/demo).
+    """
+
+    demo_password = os.getenv("SEED_DEMO_PASSWORD", "").strip()
+    return {
+        "tech_email": os.getenv("TEQRUTA_SMOKE_TECH_EMAIL", "tecnico@teqmed.cl").strip(),
+        "tech_password": os.getenv("TEQRUTA_SMOKE_TECH_PASSWORD", "").strip() or demo_password,
+        "admin_email": os.getenv("TEQRUTA_SMOKE_ADMIN_EMAIL", "admin@teqmed.cl").strip(),
+        "admin_password": os.getenv("TEQRUTA_SMOKE_ADMIN_PASSWORD", "").strip() or demo_password,
+    }
+
+
 def ejecutar_smoke(base_url: str, incluir_limpieza: bool = True) -> list[dict]:
     base = base_url.rstrip("/")
     resultados: list[dict] = []
+    credenciales = _credenciales_smoke()
 
     def check(nombre: str, fn) -> None:
         try:
@@ -489,10 +508,17 @@ def ejecutar_smoke(base_url: str, incluir_limpieza: bool = True) -> list[dict]:
         return "información del API"
 
     def login() -> str:
+        if not credenciales["tech_password"]:
+            raise AssertionError(
+                "Falta TEQRUTA_SMOKE_TECH_PASSWORD (o SEED_DEMO_PASSWORD) en el entorno"
+            )
         status, body = _http_json(
             url("/api/auth/login"),
             method="POST",
-            payload={"email": "tecnico@teqmed.cl", "password": "tecnico123"},
+            payload={
+                "email": credenciales["tech_email"],
+                "password": credenciales["tech_password"],
+            },
         )
         data = body_data(body)
         if status != 200 or not isinstance(data, dict) or not data.get("access_token"):
@@ -529,6 +555,7 @@ def ejecutar_smoke(base_url: str, incluir_limpieza: bool = True) -> list[dict]:
             raise AssertionError(f"HTTP {status}: {body}")
         if not data:
             raise AssertionError("el catálogo de destinos está vacío")
+        estado["destinos"] = data
         return f"{len(data)} destinos"
 
     def tarifa() -> str:
@@ -544,6 +571,39 @@ def ejecutar_smoke(base_url: str, incluir_limpieza: bool = True) -> list[dict]:
         return f"{precio} CLP/L · origen={data.get('origen') or data.get('fuente')}"
 
     def sync() -> str:
+        # La patente y el destino se toman del catálogo real de la API; si la
+        # flota está vacía se puede indicar TEQRUTA_SMOKE_VEHICLE_PATENTE.
+        status, body = _http_json(
+            url("/api/mantenedores/vehiculos"), headers=auth_headers()
+        )
+        vehiculos = body_data(body)
+        if status != 200 or not isinstance(vehiculos, list):
+            raise AssertionError(f"no se pudo leer la flota (HTTP {status}): {body}")
+        patente = os.getenv("TEQRUTA_SMOKE_VEHICLE_PATENTE", "").strip().upper()
+        vehiculo = None
+        if patente:
+            vehiculo = next(
+                (v for v in vehiculos if str(v.get("patente", "")).upper() == patente),
+                None,
+            )
+        else:
+            activos = [v for v in vehiculos if v.get("activo", True)]
+            vehiculo = activos[0] if activos else None
+        if vehiculo is None:
+            raise AssertionError(
+                "no hay vehículos en la API: cárguelos o defina TEQRUTA_SMOKE_VEHICLE_PATENTE"
+            )
+        patente = str(vehiculo.get("patente")).upper()
+        kilometraje = int(vehiculo.get("kilometrajeActual") or 0)
+        odometro_inicio = max(1, min(kilometraje + 1, 999_980))
+        odometro_fin = odometro_inicio + 12
+        destinos = estado.get("destinos") or []
+        ruta = (
+            str(destinos[0].get("nombre"))
+            if isinstance(destinos, list) and destinos and isinstance(destinos[0], dict)
+            else "Smoke test túnel público"
+        )
+
         ahora = int(time.time() * 1000)
         viaje_uuid = str(uuid.uuid4())
         estado["viaje_uuid"] = viaje_uuid
@@ -551,9 +611,9 @@ def ejecutar_smoke(base_url: str, incluir_limpieza: bool = True) -> list[dict]:
             "viajes": [
                 {
                     "uuid": viaje_uuid,
-                    "rutaSeleccionada": "Smoke test túnel público",
-                    "odometroInicio": 41000,
-                    "odometroFin": 41012,
+                    "rutaSeleccionada": ruta,
+                    "odometroInicio": odometro_inicio,
+                    "odometroFin": odometro_fin,
                     "fotoOdometroInicio": "smoke_inicio.jpg",
                     "fotoOdometroFin": "smoke_fin.jpg",
                     "totalMontoPeajes": 0,
@@ -565,8 +625,8 @@ def ejecutar_smoke(base_url: str, incluir_limpieza: bool = True) -> list[dict]:
                     "longitudInicio": -73.049,
                     "latitudFin": -36.830,
                     "longitudFin": -73.055,
-                    "tecnicoEmail": "tecnico@teqmed.cl",
-                    "vehiculoPatente": "HK-8932",
+                    "tecnicoEmail": credenciales["tech_email"],
+                    "vehiculoPatente": patente,
                     "sincronizado": False,
                     "estadoAprobacion": "PENDIENTE",
                 }
@@ -632,10 +692,17 @@ def ejecutar_smoke(base_url: str, incluir_limpieza: bool = True) -> list[dict]:
             viaje_uuid = estado.get("viaje_uuid")
             if not viaje_uuid:
                 return "nada que limpiar"
+            if not credenciales["admin_password"]:
+                raise AssertionError(
+                    "Falta TEQRUTA_SMOKE_ADMIN_PASSWORD (o SEED_DEMO_PASSWORD) en el entorno"
+                )
             status, body = _http_json(
                 url("/api/auth/login"),
                 method="POST",
-                payload={"email": "admin@teqmed.cl", "password": "admin123"},
+                payload={
+                    "email": credenciales["admin_email"],
+                    "password": credenciales["admin_password"],
+                },
             )
             data = body_data(body)
             if status != 200 or not isinstance(data, dict) or not data.get("access_token"):

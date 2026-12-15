@@ -2,6 +2,8 @@ package com.teqmed.teqruta.di
 
 import android.content.Context
 import com.teqmed.teqruta.data.AppDatabase
+import com.teqmed.teqruta.data.SecureSessionStore
+import com.teqmed.teqruta.data.SessionManager
 import com.teqmed.teqruta.data.network.NetworkModule
 import com.teqmed.teqruta.data.repository.AuthRepository
 import com.teqmed.teqruta.data.repository.RetrofitAuthRepository
@@ -14,4 +16,9 @@ class AppContainer(context: Context) {
 
     val viajeRepository = ViajeRepository(database.viajeDao(), api)
     val authRepository: AuthRepository = RetrofitAuthRepository(NetworkModule.createAuthService())
+
+    init {
+        // Restaura la sesión cifrada (si existe y no expiró) al iniciar la app.
+        SessionManager.attachStore(SecureSessionStore(context.applicationContext))
+    }
 }

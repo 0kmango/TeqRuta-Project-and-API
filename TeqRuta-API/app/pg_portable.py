@@ -164,6 +164,9 @@ def iniciar(bindir: Path, data_dir: Path, puerto: int, log_file: Path, log=print
 
     Path(log_file).parent.mkdir(parents=True, exist_ok=True)
     log(f"[pg] Arrancando PostgreSQL en 127.0.0.1:{puerto}")
+    # Sin tuberías capturadas: si el proceso hijo (postgres) heredara los pipes,
+    # `subprocess.run` esperaría a que el servidor termine y bloquearía la API.
+    # La salida de diagnóstico queda en `log_file`.
     resultado = subprocess.run(
         [
             _executable(bindir, "pg_ctl"),
@@ -175,14 +178,20 @@ def iniciar(bindir: Path, data_dir: Path, puerto: int, log_file: Path, log=print
             str(log_file),
             "start",
         ],
-        capture_output=True,
-        text=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         env=_entorno(bindir),
     )
     if resultado.returncode != 0:
+        detalle = ""
+        try:
+            detalle = Path(log_file).read_text(encoding="utf-8", errors="replace")[-1500:]
+        except OSError:
+            pass
         raise RuntimeError(
-            "No se pudo iniciar PostgreSQL:\n"
-            f"{resultado.stdout}\n{resultado.stderr}"
+            "No se pudo iniciar PostgreSQL.\n"
+            f"Revisa el log {log_file}:\n{detalle}"
         )
 
 

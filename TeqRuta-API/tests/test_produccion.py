@@ -54,6 +54,35 @@ def test_sentry_se_inicializa_solo_con_dsn(monkeypatch):
     assert opciones["before_send"] is not None
 
 
+def test_produccion_falla_con_secretos_debiles_o_de_ejemplo():
+    import pytest
+
+    from app import create_app
+
+    class ProduccionInsegura(TestingConfig):
+        APP_ENV = "production"
+        SECRET_KEY = "cambia-esta-clave-en-produccion"
+        JWT_SECRET_KEY = "cambia-este-secreto-jwt-en-produccion"
+
+    with pytest.raises(RuntimeError) as excinfo:
+        create_app(ProduccionInsegura)
+    assert "producción" in str(excinfo.value).lower()
+
+
+def test_produccion_falla_si_secret_key_es_corta():
+    import pytest
+
+    from app import create_app
+
+    class ProduccionCorta(TestingConfig):
+        APP_ENV = "production"
+        SECRET_KEY = "corta"
+        JWT_SECRET_KEY = "x" * 48
+
+    with pytest.raises(RuntimeError):
+        create_app(ProduccionCorta)
+
+
 def test_cli_create_admin(app):
     runner = app.test_cli_runner()
     resultado = runner.invoke(

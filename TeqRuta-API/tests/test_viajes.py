@@ -77,7 +77,7 @@ def test_sync_acepta_array_directo(client, tokens):
 def test_sync_actualiza_kilometraje_del_vehiculo(client, tokens):
     """Al sincronizar, el odómetro del vehículo se adelanta si el viaje lo supera."""
 
-    # El catálogo demo (SEED_DEMO_CATALOGOS en testing) crea HK-8932 con 84210 km.
+    # El catálogo demo (SEED_DEMO_CATALOGOS en testing) crea CD-1101 con 84210 km.
     viaje = make_viaje(
         uuid="66666666-6666-4666-8666-666666666666",
         odometroInicio=85000,
@@ -89,7 +89,7 @@ def test_sync_actualiza_kilometraje_del_vehiculo(client, tokens):
     assert response.status_code == 200
 
     vehiculo = client.get(
-        "/api/mantenedores/vehiculos/HK-8932", headers=auth(tokens["jefe"])
+        "/api/mantenedores/vehiculos/CD-1101", headers=auth(tokens["jefe"])
     ).get_json()["data"]
     assert vehiculo["kilometrajeActual"] == 85120
 
@@ -108,14 +108,37 @@ def test_listado_filtrado_por_rol_y_estado(client, tokens):
         "/api/auth/register",
         json={
             "email": "otro@teqmed.cl",
-            "password": "otro123",
+            "password": "ClaveOtro123",
             "nombre": "Otro Técnico",
         },
     )
     assert otro_tecnico.status_code == 201
     token = client.post(
         "/api/auth/login",
-        json={"email": "otro@teqmed.cl", "password": "otro123"},
+        json={"email": "otro@teqmed.cl", "password": "ClaveOtro123"},
     ).get_json()["data"]["access_token"]
     sin_viajes = client.get("/api/viajes", headers=auth(token))
     assert sin_viajes.get_json()["meta"]["total"] == 0
+
+
+def test_registro_publico_deshabilitado_por_defecto_y_password_minimo(client):
+    from app import create_app
+    from app.config import TestingConfig
+
+    class RegistroCerrado(TestingConfig):
+        ALLOW_PUBLIC_REGISTER = False
+
+    cerrada = create_app(RegistroCerrado)
+    respuesta = cerrada.test_client().post(
+        "/api/auth/register",
+        json={"email": "nuevo@teqmed.cl", "password": "ClaveSegura123", "nombre": "Nuevo"},
+    )
+    assert respuesta.status_code == 403
+    assert respuesta.get_json()["error"]["code"] == "registration_disabled"
+
+    # Con registro habilitado en pruebas, se exige el mínimo de 8 caracteres.
+    corta = client.post(
+        "/api/auth/register",
+        json={"email": "corta@teqmed.cl", "password": "abc123", "nombre": "Corta"},
+    )
+    assert corta.status_code == 400
