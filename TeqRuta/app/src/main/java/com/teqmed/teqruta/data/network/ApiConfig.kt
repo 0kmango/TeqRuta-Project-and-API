@@ -87,20 +87,26 @@ object ApiConfig {
         }
 
     /**
-     * Extrae la patente de textos como "AB-1234 (Toyota Hilux 4x4)".
-     * Si el texto no contiene una patente válida devuelve cadena vacía: no se
-     * inventan ni reutilizan patentes por defecto.
+     * Extrae la patente de textos como "AB-1234 (Toyota Hilux 4x4)" o
+     * "MIERDA (Susuki)". La API acepta cualquier patente registrada en la
+     * flota, por lo que se conservan identificadores simples además del
+     * formato chileno. Si el texto está vacío o no parece una patente
+     * devuelve cadena vacía: no se inventan ni reutilizan patentes por defecto.
      */
     fun normalizarPatente(valor: String?): String {
-        val patron = Regex("""\b[A-Z]{2}\s*-?\s*\d{4}\b""", RegexOption.IGNORE_CASE)
-        val limpio = patron.find(valor.orEmpty())?.value
+        val etiqueta = valor.orEmpty().substringBefore("(").trim()
+        if (etiqueta.isEmpty()) return ""
+
+        val patronChileno = Regex("""\b[A-Z]{2}\s*-?\s*\d{4}\b""", RegexOption.IGNORE_CASE)
+        val chilena = patronChileno.find(etiqueta)?.value
             ?.uppercase()
             ?.replace(Regex("""[^A-Z0-9]"""), "")
             .orEmpty()
-        return if (limpio.length == 6) {
-            "${limpio.substring(0, 2)}-${limpio.substring(2)}"
-        } else {
-            ""
+        if (chilena.length == 6) {
+            return "${chilena.substring(0, 2)}-${chilena.substring(2)}"
         }
+
+        val simple = etiqueta.uppercase()
+        return if (Regex("""^[A-Z0-9-]{2,10}$""").matches(simple)) simple else ""
     }
 }

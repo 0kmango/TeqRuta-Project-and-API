@@ -39,6 +39,8 @@ class ExampleUnitTest {
     fun normalizaPatenteDesdeDescripcionDelVehiculo() {
         assertEquals("CD-1101", ApiConfig.normalizarPatente("CD-1101 (Toyota Hilux 4x4)"))
         assertEquals("CD-1101", ApiConfig.normalizarPatente("cd 1101"))
+        assertEquals("MIERDA", ApiConfig.normalizarPatente("MIERDA (Susuki)"))
+        assertEquals("ABC123", ApiConfig.normalizarPatente("abc123"))
         assertEquals("", ApiConfig.normalizarPatente("sin patente"))
     }
 }
