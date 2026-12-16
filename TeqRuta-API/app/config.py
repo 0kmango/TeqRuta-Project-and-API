@@ -141,9 +141,12 @@ class Config:
     # reemplaza a todas ellas.
     SEED_DEMO_USERS = _bool("SEED_DEMO_USERS", True)
     SEED_DEMO_PASSWORD = os.getenv("SEED_DEMO_PASSWORD", "")
-    # La flota, los destinos y la tarifa base NO se siembran por defecto: la idea
-    # es que la API arranque con esos datos vacíos y se carguen manualmente
-    # (app Android o panel /admin). Define SEED_DEMO_CATALOGOS=true para demo.
+    # Los destinos base (clínicas) se siembran por defecto si faltan; la app
+    # Android los necesita para cachear el catálogo sin conexión.
+    SEED_DEFAULT_DESTINATIONS = _bool("SEED_DEFAULT_DESTINATIONS", True)
+    # La flota y la tarifa base NO se siembran por defecto: la idea es que la API
+    # arranque con esos datos vacíos y se carguen manualmente (app Android o panel
+    # /admin). Define SEED_DEMO_CATALOGOS=true para demo (incluye también destinos).
     SEED_DEMO_CATALOGOS = _bool("SEED_DEMO_CATALOGOS", False)
 
     # Vacío por defecto: la app móvil no envía Origin. Acepta lista separada por comas.
@@ -199,6 +202,7 @@ class TestingConfig(Config):
     SEED_DEMO_PASSWORD = ""
     # Las pruebas dependen del catálogo demo (flota y destinos) para verificar el
     # motor de cálculo y el listado de destinos; aquí sí se siembra.
+    SEED_DEFAULT_DESTINATIONS = True
     SEED_DEMO_CATALOGOS = True
     AUTO_CREATE_DB = True
     ALLOW_PUBLIC_REGISTER = True

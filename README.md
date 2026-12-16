@@ -318,10 +318,11 @@ su página HTML de advertencia en lugar del JSON de la API.
 
 ## 7. Usuarios y datos iniciales
 
-La API arranca **sin datos de catálogo**: la flota, los destinos y la tarifa se
-cargan manualmente desde la app (“Nuevo Vehículo”, “Nuevo Destino”, “Actualizar”
-tarifa) o el panel `/admin`, siempre contra la API. Para sembrar un catálogo demo usa
-`SEED_DEMO_CATALOGOS=true`.
+La API siembra por defecto los **destinos base** (clínicas) si faltan
+(`SEED_DEFAULT_DESTINATIONS=true`), para que la app pueda cachear el catálogo sin
+conexión. La flota y la tarifa se cargan manualmente desde la app (“Nuevo Vehículo”,
+“Actualizar” tarifa) o el panel `/admin`, siempre contra la API. Para sembrar además el
+catálogo demo completo (flota y tarifa) usa `SEED_DEMO_CATALOGOS=true`.
 
 **Las cuentas base existen siempre** (al primer arranque, si aún no están en la base):
 `tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
@@ -631,7 +632,7 @@ Resultado de referencia: **12/12 verificaciones OK** (el script usa
 - **APK firmado:** keystore y `keystore.properties` fuera del repositorio
   (`~/.config/teqruta/`), nunca en Git; distribuir el release por un canal controlado.
 - Mantener Flask en `127.0.0.1` y publicar solo mediante Ngrok, Nginx u otro proxy HTTPS.
-- Usar `SEED_DEMO_USERS=false` y `SEED_DEMO_CATALOGOS=false` en producción.
+- Usar `SEED_DEMO_USERS=false`, `SEED_DEMO_CATALOGOS=false` y, si no se quieren destinos base, `SEED_DEFAULT_DESTINATIONS=false` en producción.
 - Rotar `NGROK_AUTHTOKEN` si se filtra.
 - No exponer el puerto 5000 directamente a Internet.
 

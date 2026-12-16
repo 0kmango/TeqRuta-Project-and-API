@@ -6,12 +6,12 @@ contraseñas base definidas por cuenta (``tecnico123``, ``jefe123``,
 ``gerencia123`` y ``admin123``). Si defines ``SEED_DEMO_PASSWORD`` (8+
 caracteres), esa contraseña reemplaza a las anteriores para todas las cuentas.
 
-La flota, los destinos y la tarifa base quedan **vacíos** para cargarlos
-manualmente desde la app Android o el panel ``/admin`` (requisito del proyecto:
-empezar sin datos de catálogo).
+Los **destinos base** (clínicas) se crean siempre que falten al arrancar la API
+(``SEED_DEFAULT_DESTINATIONS=true`` por defecto). La flota y la tarifa base quedan
+**vacías** para cargarlas manualmente desde la app Android o el panel ``/admin``.
 
-Si necesitas el catálogo demo para alguna demostración, define
-``SEED_DEMO_CATALOGOS=true`` en el entorno.
+Si necesitas el catálogo demo completo (flota y tarifa, además de los destinos),
+define ``SEED_DEMO_CATALOGOS=true`` en el entorno.
 """
 
 from __future__ import annotations
@@ -128,7 +128,9 @@ def seed_database(app) -> None:
       contraseña base definida en ``DEMO_USERS`` (``tecnico123``, ``jefe123``,
       ``gerencia123``, ``admin123``). Si ``SEED_DEMO_PASSWORD`` tiene al menos
       8 caracteres, esa contraseña reemplaza a todas las anteriores.
-    - Catálogo: solo si ``SEED_DEMO_CATALOGOS`` está activo.
+    - Destinos base: con ``SEED_DEFAULT_DESTINATIONS`` activo (por defecto) se
+      crean siempre que falten, sin modificar ni duplicar los existentes.
+    - Flota y tarifa base: solo si ``SEED_DEMO_CATALOGOS`` está activo.
     """
 
     with app.app_context():
@@ -159,15 +161,18 @@ def seed_database(app) -> None:
                 )
                 changed = True
 
+        if app.config.get("SEED_DEFAULT_DESTINATIONS") or app.config.get(
+            "SEED_DEMO_CATALOGOS"
+        ):
+            for item in DEMO_DESTINATIONS:
+                if Destination.query.filter_by(nombre=item["nombre"]).first() is None:
+                    db.session.add(Destination(**item, activo=True))
+                    changed = True
+
         if app.config.get("SEED_DEMO_CATALOGOS"):
             for item in DEMO_VEHICLES:
                 if Vehicle.query.filter_by(patente=item["patente"]).first() is None:
                     db.session.add(Vehicle(**item, activo=True))
-                    changed = True
-
-            for item in DEMO_DESTINATIONS:
-                if Destination.query.filter_by(nombre=item["nombre"]).first() is None:
-                    db.session.add(Destination(**item, activo=True))
                     changed = True
 
             combustible = app.config["COSTO_COMBUSTIBLE_TIPO"]

@@ -236,7 +236,7 @@ TeqRuta-API/
 │   ├── observability.py     # Sentry opcional
 │   ├── models.py            # SQLAlchemy
 │   ├── security.py          # JWT/Bcrypt/RBAC
-│   ├── seed.py              # usuarios base (catálogo vacío)
+│   ├── seed.py              # usuarios base y destinos base
 │   └── serializers.py
 ├── deploy/
 │   ├── nginx.conf           # TLS + proxy a Gunicorn
@@ -315,7 +315,8 @@ subas al repositorio.
 | `PG_PORTABLE_VERSION` | `16.9.0` | Versión del PostgreSQL portable que se descarga |
 | `SEED_DEMO_USERS` | `true` en desarrollo | Crea las cuentas base (técnico/jefe/gerencia/admin) al primer arranque si faltan, con sus contraseñas base por rol (`tecnico123`, `jefe123`, `gerencia123`, `admin123`). En `TestingConfig` es `false` |
 | `SEED_DEMO_PASSWORD` | vacío | Si se define con 8+ caracteres, reemplaza a todas las contraseñas base de las cuentas anteriores. Nunca se versiona |
-| `SEED_DEMO_CATALOGOS` | `false` | Siembra flota, destinos y tarifa demo. Por defecto el catálogo arranca vacío para cargarlo a mano |
+| `SEED_DEFAULT_DESTINATIONS` | `true` | Siembra los destinos base (clínicas) al arrancar si faltan, sin duplicar los existentes |
+| `SEED_DEMO_CATALOGOS` | `false` | Siembra además flota y tarifa demo (y los destinos si `SEED_DEFAULT_DESTINATIONS=false`). La flota y la tarifa arrancan vacías para cargarlas a mano |
 | `CORS_ORIGINS` | vacío (`[]`) | Orígenes permitidos (lista separada por comas o `*`). Vacío por defecto: la app Android no envía `Origin` |
 | `PUBLIC_BASE_URL` | vacío | URL canónica opcional para enlaces |
 | `NGROK_AUTHTOKEN` | vacío | Token de Ngrok (obligatorio para publicar) |
@@ -524,9 +525,11 @@ La prueba instrumentada contra el túnel se describe en el
 
 ## 8. Usuarios y datos iniciales
 
-La API arranca **sin datos de catálogo**: la flota, los destinos y la tarifa se cargan
-manualmente desde la app (“Nuevo Vehículo”, “Nuevo Destino”, “Actualizar” tarifa) o el
-panel `/admin`. Para sembrar el catálogo demo define `SEED_DEMO_CATALOGOS=true`.
+La API siembra por defecto los **destinos base** (clínicas) si faltan
+(`SEED_DEFAULT_DESTINATIONS=true`), para que la app pueda cachear el catálogo sin
+conexión. La flota y la tarifa se cargan manualmente desde la app (“Nuevo Vehículo”,
+“Actualizar” tarifa) o el panel `/admin`. Para sembrar además el catálogo demo completo
+(flota y tarifa) define `SEED_DEMO_CATALOGOS=true`.
 
 **Las cuentas base existen siempre** al primer arranque (si faltan):
 `tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
@@ -923,7 +926,7 @@ sin necesidad de WSL.
   (`make setup` / `scripts/preparar_env_produccion.py` ya lo hacen). Con
   `APP_ENV=production` la API se niega a arrancar (`RuntimeError`) si faltan, son de
   ejemplo, miden menos de 32 o son iguales.
-- SEED_DEMO_CATALOGOS=false en producción. Las cuentas base se crean si faltan con sus contraseñas base por rol; define SEED_DEMO_PASSWORD (>= 8) para reemplazarlas o usa lask --app wsgi create-admin (contraseña >= PASSWORD_MIN_LENGTH = 8).
+- SEED_DEMO_CATALOGOS=false en producción. Define SEED_DEFAULT_DESTINATIONS=false si tampoco quieres sembrar los destinos base. Las cuentas base se crean si faltan con sus contraseñas base por rol; define SEED_DEMO_PASSWORD (>= 8) para reemplazarlas o usa flask --app wsgi create-admin (contraseña >= PASSWORD_MIN_LENGTH = 8).
 - `ALLOW_PUBLIC_REGISTER=false` (default): las cuentas las crea un administrador
   desde `/admin/usuarios` o la API.
 - `CORS_ORIGINS` vacío por defecto; si un navegador externo consume la API, define una

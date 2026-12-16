@@ -152,7 +152,11 @@ def _inicializar_base(app: Flask) -> None:
             "  Sugerencia: `make db-postgres` levanta uno local en el puerto 5433."
         ) from exc
 
-    if app.config.get("SEED_DEMO_USERS") or app.config.get("SEED_DEMO_CATALOGOS"):
+    if (
+        app.config.get("SEED_DEMO_USERS")
+        or app.config.get("SEED_DEMO_CATALOGOS")
+        or app.config.get("SEED_DEFAULT_DESTINATIONS")
+    ):
         seed_database(app)
 
 
@@ -181,9 +185,13 @@ def register_cli(app: Flask) -> None:
 
         ensure_postgres_database(app.config["SQLALCHEMY_DATABASE_URI"])
         db.create_all()
-        if app.config.get("SEED_DEMO_USERS") or app.config.get("SEED_DEMO_CATALOGOS"):
+        if (
+            app.config.get("SEED_DEMO_USERS")
+            or app.config.get("SEED_DEMO_CATALOGOS")
+            or app.config.get("SEED_DEFAULT_DESTINATIONS")
+        ):
             seed_database(app)
-            click.echo("Tablas creadas y datos demo cargados.")
+            click.echo("Tablas creadas y datos base cargados.")
         else:
             click.echo("Tablas creadas (sin datos demo).")
 
