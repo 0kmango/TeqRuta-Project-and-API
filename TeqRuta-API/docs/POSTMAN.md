@@ -59,10 +59,11 @@ notas de base de datos y sincronización.
 La API **levanta PostgreSQL sola al iniciar** (modo portable, sin Docker ni
 instalación). Alternativas: `make db-portable` o `make db-postgres` (Docker).
 
-**Datos iniciales:** no hay contraseñas ni usuarios escritos en el código. Las cuentas
-base (`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`)
-solo se crean si arrancas la API con `SEED_DEMO_USERS=true` **y**
-`SEED_DEMO_PASSWORD` con al menos 8 caracteres; todas usan esa contraseña. También
+**Datos iniciales:** las cuentas base (`tecnico@teqmed.cl`, `jefe@teqmed.cl`,
+`gerencia@teqmed.cl`, `admin@teqmed.cl`) se crean al arrancar la API con
+`SEED_DEMO_USERS=true` si faltan, con contraseñas base fijas por rol:
+`tecnico123`, `jefe123`, `gerencia123` y `admin123` respectivamente. Si defines
+`SEED_DEMO_PASSWORD` (mínimo 8 caracteres), reemplaza a todas ellas. También
 puedes crear un administrador con `flask --app wsgi create-admin` y el resto de
 cuentas desde `/admin/usuarios` o `POST /api/mantenedores/usuarios` (contraseña
 mínimo 8 caracteres). El registro público está deshabilitado por defecto.

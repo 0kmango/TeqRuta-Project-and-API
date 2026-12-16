@@ -139,13 +139,13 @@ Edita `TeqRuta-API/.env` antes de arrancar:
   `make setup` / `python3 scripts/preparar_env.py`, que crean `.env` con secretos
   aleatorios automáticamente.
 
-- **Contraseña de las cuentas base (recomendado):** define `SEED_DEMO_PASSWORD` con una
-  contraseña de mínimo 8 caracteres. En el primer arranque la API creará (o dejará
+- **Contraseñas de las cuentas base:** en el primer arranque la API crea (o deja
   existentes) las cuentas base `tecnico@teqmed.cl`, `jefe@teqmed.cl`,
-  `gerencia@teqmed.cl` y `admin@teqmed.cl` con esa contraseña. Si omites
-  `SEED_DEMO_PASSWORD`, la API igual crea las cuentas base pero genera una contraseña
-  temporal aleatoria y la **muestra una sola vez en la consola** del arranque; también
-  puedes cambiarla después con `flask --app wsgi create-admin` o desde `/admin`.
+  `gerencia@teqmed.cl` y `admin@teqmed.cl` con contraseñas base fijas por rol:
+  `tecnico123`, `jefe123`, `gerencia123` y `admin123` respectivamente. Si defines
+  `SEED_DEMO_PASSWORD` (mínimo 8 caracteres), esa contraseña reemplaza a todas las
+  anteriores. También puedes cambiarlas después con `flask --app wsgi create-admin`
+  o desde `/admin`.
 - Agrega `NGROK_AUTHTOKEN` solo si vas a publicar con Ngrok.
 
 Luego inicia la API:
@@ -324,17 +324,17 @@ tarifa) o el panel `/admin`, siempre contra la API. Para sembrar un catálogo de
 **Las cuentas base existen siempre** (al primer arranque, si aún no están en la base):
 `tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
 
-- **Contraseña recomendada (la eliges tú):** define `SEED_DEMO_PASSWORD` en
-  `TeqRuta-API/.env` con mínimo 8 caracteres **antes** del primer arranque. Las 4
-  cuentas base se crearán con esa contraseña.
-- **Si no defines `SEED_DEMO_PASSWORD`:** la API igual crea las cuentas base, pero les
-  asigna una contraseña temporal aleatoria y la **imprime una sola vez en la consola**
-  donde corre `run.py`. Cópiala en ese momento o cámbiala luego.
-- **Cambiar/definir contraseña después:** con la API corriendo usa
+- **Contraseñas base por rol:** al primer arranque las 4 cuentas base se crean con:
+  - `tecnico@teqmed.cl` → `tecnico123`
+  - `jefe@teqmed.cl` → `jefe123`
+  - `gerencia@teqmed.cl` → `gerencia123`
+  - `admin@teqmed.cl` → `admin123`
+- **Reemplazar todas (opcional):** define `SEED_DEMO_PASSWORD` en `TeqRuta-API/.env`
+  con mínimo 8 caracteres **antes** del primer arranque y esa será la contraseña de
+  las 4 cuentas base.
+- **Cambiar contraseña después:** con la API corriendo usa
   `.\.venv\Scripts\python -m flask --app wsgi create-admin` (crea/gestiona un admin) o
   entra al panel `/admin` con una cuenta admin y actualiza usuarios.
-
-**No hay contraseñas escritas en el código ni en este repositorio.**
 
 Notas:
 
@@ -576,9 +576,10 @@ make smoke-local
 python scripts/tunel.py smoke --base-url http://127.0.0.1:5000
 ```
 
-Resultado de referencia: **12/12 verificaciones OK** (el script exige
+Resultado de referencia: **12/12 verificaciones OK** (el script usa
 `TEQRUTA_SMOKE_TECH_PASSWORD` y `TEQRUTA_SMOKE_ADMIN_PASSWORD`, o bien
-`SEED_DEMO_PASSWORD`, y no contiene credenciales en el código).
+`SEED_DEMO_PASSWORD`; si no se definen, usa las contraseñas base `tecnico123` y
+`admin123`).
 
 ---
 
@@ -586,7 +587,7 @@ Resultado de referencia: **12/12 verificaciones OK** (el script exige
 
 | Síntoma | Causa / solución |
 |---|---|
-| `401` al iniciar sesión | Correo o contraseña incorrectos. Verifica que la API responda en `/api/health` y usa la contraseña definida en `SEED_DEMO_PASSWORD` (antes del primer arranque). Si no la definiste, revisa la consola donde corre `run.py` (la contraseña temporal se muestra una sola vez) o cámbiala con `flask --app wsgi create-admin` / desde `/admin`. |
+| `401` al iniciar sesión | Correo o contraseña incorrectos. Verifica que la API responda en `/api/health` y usa la contraseña base del rol (`tecnico123`, `jefe123`, `gerencia123`, `admin123`) o la definida en `SEED_DEMO_PASSWORD` antes del primer arranque. También puedes cambiarla con `flask --app wsgi create-admin` / desde `/admin`. |
 | La API no levanta la base (`No hay PostgreSQL disponible...`) | Revisa internet (el modo portable descarga los binarios la primera vez) o levanta uno con `make db-postgres` y ajusta `DATABASE_URL`/`POSTGRES_PORT`. |
 | La app no conecta | La API debe estar corriendo. En emulador usa sola `10.0.2.2:5000`; en teléfono por USB ejecuta `adb reverse tcp:5000 tcp:5000` (la app usa `localhost:5000`) |
 | `10.0.2.2` no responde en emulador | Verifica `/api/health` en el PC y acepta el permiso de red local (Android 17 / API 37) cuando la app lo pida |
@@ -611,10 +612,10 @@ Resultado de referencia: **12/12 verificaciones OK** (el script exige
   faltan, son de ejemplo, miden menos de 32 caracteres o son iguales. Genéralos con
   `scripts/preparar_env_produccion.py`.
 - **Contraseñas:** mínimo 8 caracteres (`PASSWORD_MIN_LENGTH`) en registro, panel y
-  cambiadores de usuarios. Se almacenan con Bcrypt; no hay usuarios ni claves demo en
-  el código. Las cuentas base se crean al primer arranque si faltan: con
-  `SEED_DEMO_PASSWORD` (8+ caracteres) usan esa contraseña; si no, la API genera una
-  contraseña temporal y la muestra una sola vez en consola. En `TestingConfig` el seed
+  cambiadores de usuarios. Se almacenan con Bcrypt. Las cuentas base se crean al primer
+  arranque si faltan con sus contraseñas base por rol (`tecnico123`, `jefe123`,
+  `gerencia123`, `admin123`); si se define `SEED_DEMO_PASSWORD` (8+ caracteres), esa
+  contraseña reemplaza a todas. En `TestingConfig` el seed
   de usuarios demo está desactivado y las pruebas crean usuarios con contraseñas aleatorias.
 - **Registro público deshabilitado** por defecto (`ALLOW_PUBLIC_REGISTER=false`); las
   cuentas las crea un administrador o `flask --app wsgi create-admin`.

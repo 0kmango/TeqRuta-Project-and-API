@@ -136,8 +136,9 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options(SQLALCHEMY_DATABASE_URI)
     AUTO_CREATE_DB = _bool("AUTO_CREATE_DB", True)
-    # Solo se crean los usuarios base (técnico/jefe/gerencia/admin) si además
-    # existe SEED_DEMO_PASSWORD (mínimo 8 caracteres). No hay contraseñas en el código.
+    # Crea las cuentas base (técnico/jefe/gerencia/admin) con contraseñas base
+    # fijas por rol; SEED_DEMO_PASSWORD (mínimo 8 caracteres), si se define,
+    # reemplaza a todas ellas.
     SEED_DEMO_USERS = _bool("SEED_DEMO_USERS", True)
     SEED_DEMO_PASSWORD = os.getenv("SEED_DEMO_PASSWORD", "")
     # La flota, los destinos y la tarifa base NO se siembran por defecto: la idea

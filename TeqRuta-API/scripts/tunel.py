@@ -456,18 +456,27 @@ def _resultado(nombre: str, ok: bool, detalle: str) -> dict:
 def _credenciales_smoke() -> dict[str, str]:
     """Lee las credenciales del smoke desde variables de entorno.
 
-    No hay contraseñas en el código. Orden:
+    Orden:
     1. TEQRUTA_SMOKE_TECH_EMAIL / TEQRUTA_SMOKE_TECH_PASSWORD y
        TEQRUTA_SMOKE_ADMIN_EMAIL / TEQRUTA_SMOKE_ADMIN_PASSWORD.
     2. Fallback a SEED_DEMO_PASSWORD (entorno de desarrollo/demo).
+    3. Fallback a las contraseñas base de las cuentas demo.
     """
 
     demo_password = os.getenv("SEED_DEMO_PASSWORD", "").strip()
     return {
         "tech_email": os.getenv("TEQRUTA_SMOKE_TECH_EMAIL", "tecnico@teqmed.cl").strip(),
-        "tech_password": os.getenv("TEQRUTA_SMOKE_TECH_PASSWORD", "").strip() or demo_password,
+        "tech_password": (
+            os.getenv("TEQRUTA_SMOKE_TECH_PASSWORD", "").strip()
+            or demo_password
+            or "tecnico123"
+        ),
         "admin_email": os.getenv("TEQRUTA_SMOKE_ADMIN_EMAIL", "admin@teqmed.cl").strip(),
-        "admin_password": os.getenv("TEQRUTA_SMOKE_ADMIN_PASSWORD", "").strip() or demo_password,
+        "admin_password": (
+            os.getenv("TEQRUTA_SMOKE_ADMIN_PASSWORD", "").strip()
+            or demo_password
+            or "admin123"
+        ),
     }
 
 

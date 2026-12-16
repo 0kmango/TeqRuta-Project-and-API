@@ -111,8 +111,8 @@ cd ../TeqRuta
 ```
 
 Con el emulador o dispositivo listo, inicia sesión con una cuenta existente.
-**Las cuentas base existen siempre** al primer arranque (si faltan): `tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
-Define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) en `.env` antes del primer arranque para elegir su contraseña; si no la defines, la API las crea con una contraseña temporal aleatoria y la muestra una sola vez en la consola.
+**Las cuentas base existen siempre** al primer arranque (si faltan): `tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`, con contraseñas base fijas por rol: `tecnico123`, `jefe123`, `gerencia123` y `admin123` respectivamente.
+Si defines `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) en `.env` antes del primer arranque, esa contraseña reemplaza a todas las anteriores.
 También puedes crear/cambiar un admin con `flask --app wsgi create-admin`.
 Si la app está en otra ruta, publica con:
 
@@ -305,8 +305,8 @@ subas al repositorio.
 | `POSTGRES_MAINTENANCE_DB` | `postgres` | Base de mantenimiento usada para crear la base si no existe |
 | `DB_AUTOSTART` | `true` | Levanta PostgreSQL automáticamente al iniciar (portable y, si falla, Docker) |
 | `PG_PORTABLE_VERSION` | `16.9.0` | Versión del PostgreSQL portable que se descarga |
-| `SEED_DEMO_USERS` | `true` en desarrollo | Crea las cuentas base (técnico/jefe/gerencia/admin) al primer arranque si faltan. Usa `SEED_DEMO_PASSWORD` si tiene 8+ caracteres; si no, genera una contraseña temporal y la muestra en consola. En `TestingConfig` es `false` |
-| `SEED_DEMO_PASSWORD` | vacío | Contraseña para las cuentas base (mínimo 8). Si está vacía, la API crea las cuentas igual con una contraseña temporal aleatoria mostrada una sola vez en consola. Nunca se versiona |
+| `SEED_DEMO_USERS` | `true` en desarrollo | Crea las cuentas base (técnico/jefe/gerencia/admin) al primer arranque si faltan, con sus contraseñas base por rol (`tecnico123`, `jefe123`, `gerencia123`, `admin123`). En `TestingConfig` es `false` |
+| `SEED_DEMO_PASSWORD` | vacío | Si se define con 8+ caracteres, reemplaza a todas las contraseñas base de las cuentas anteriores. Nunca se versiona |
 | `SEED_DEMO_CATALOGOS` | `false` | Siembra flota, destinos y tarifa demo. Por defecto el catálogo arranca vacío para cargarlo a mano |
 | `CORS_ORIGINS` | vacío (`[]`) | Orígenes permitidos (lista separada por comas o `*`). Vacío por defecto: la app Android no envía `Origin` |
 | `PUBLIC_BASE_URL` | vacío | URL canónica opcional para enlaces |
@@ -382,8 +382,8 @@ La API ya **no** usa SQLite por defecto. Si venías de una versión con
 3. La API crea la base `teqruta` (si falta) y las tablas automáticamente.
 4. Los datos del SQLite antiguo **no se migran**: la flota y los destinos se cargan de
    nuevo desde la app (“Nuevo Vehículo”, “Nuevo Destino”) o el panel `/admin`; las
-   cuentas base solo se crean si defines `SEED_DEMO_PASSWORD` (>= 8) con
-   `SEED_DEMO_USERS=true`, o se crean a mano con `flask --app wsgi create-admin` y
+   cuentas base se crean con `SEED_DEMO_USERS=true` usando sus contraseñas base por
+   rol (o `SEED_DEMO_PASSWORD` si lo defines), o se crean a mano con `flask --app wsgi create-admin` y
    `/admin/usuarios`.
 
 ---
@@ -523,15 +523,17 @@ panel `/admin`. Para sembrar el catálogo demo define `SEED_DEMO_CATALOGOS=true`
 **Las cuentas base existen siempre** al primer arranque (si faltan):
 `tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
 
-- Define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) en `.env` **antes del primer
-  arranque** para elegir su contraseña (recomendado). Todas las cuentas base usarán esa
-  contraseña.
-- Si no defines `SEED_DEMO_PASSWORD`, la API igual crea las cuentas base con una
-  **contraseña temporal aleatoria** y la muestra una sola vez en la consola del arranque.
+- Cada cuenta base usa su contraseña base por rol:
+  - `tecnico@teqmed.cl` → `tecnico123`
+  - `jefe@teqmed.cl` → `jefe123`
+  - `gerencia@teqmed.cl` → `gerencia123`
+  - `admin@teqmed.cl` → `admin123`
+- Si defines `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) en `.env` **antes del primer
+  arranque**, esa contraseña reemplaza a todas las anteriores.
 - Para crear/cambiar un administrador manualmente: `flask --app wsgi create-admin`.
 
-**No hay contraseñas escritas en el código ni en el repositorio.** En una base ya
-existente no se sobreescriben usuarios/contraseñas; solo se crean las cuentas que falten.
+En una base ya existente no se sobreescriben usuarios/contraseñas; solo se crean las
+cuentas que falten.
 
 El registro público (`POST /api/auth/register`) está deshabilitado por defecto
 (`ALLOW_PUBLIC_REGISTER=false`); solo se habilita explícitamente (por ejemplo, en
@@ -886,8 +888,8 @@ Cobertura:
   `RuntimeError` si faltan, son de ejemplo, miden < 32 o son iguales), generación
   efímera en desarrollo, registro público deshabilitado por defecto, contraseña mínima
   de 8 caracteres en registro y mantenedor de usuarios, CORS vacío por defecto, seed
-  sin contraseñas en el código (`SEED_DEMO_PASSWORD` >= 8) y usuarios de prueba con
-  contraseñas aleatorias en `conftest.py`;
+  cuentas base con contraseñas base por rol (`tecnico123`, `jefe123`, `gerencia123`,
+  `admin123`) y usuarios de prueba con contraseñas aleatorias en `conftest.py`;
 - CLI `init-db` y `create-admin`;
 - API externa de combustible simulada + fallback;
 - `ProxyFix` y cabeceras de seguridad;
@@ -913,7 +915,7 @@ sin necesidad de WSL.
   (`make setup` / `scripts/preparar_env_produccion.py` ya lo hacen). Con
   `APP_ENV=production` la API se niega a arrancar (`RuntimeError`) si faltan, son de
   ejemplo, miden menos de 32 o son iguales.
-- SEED_DEMO_CATALOGOS=false en producción. Las cuentas base se crean si faltan; define SEED_DEMO_PASSWORD (>= 8) para fijar su contraseña o usa lask --app wsgi create-admin (contraseña >= PASSWORD_MIN_LENGTH = 8). Si no defines SEED_DEMO_PASSWORD, la API generará una contraseña temporal y la mostrará en consola.
+- SEED_DEMO_CATALOGOS=false en producción. Las cuentas base se crean si faltan con sus contraseñas base por rol; define SEED_DEMO_PASSWORD (>= 8) para reemplazarlas o usa lask --app wsgi create-admin (contraseña >= PASSWORD_MIN_LENGTH = 8).
 - `ALLOW_PUBLIC_REGISTER=false` (default): las cuentas las crea un administrador
   desde `/admin/usuarios` o la API.
 - `CORS_ORIGINS` vacío por defecto; si un navegador externo consume la API, define una

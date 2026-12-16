@@ -1,10 +1,10 @@
 """Datos iniciales para desarrollo y demostración académica.
 
 Las **cuentas base** (técnico, jefe, gerencia y admin) se crean siempre que
-falten al arrancar la API (``SEED_DEMO_USERS=true`` por defecto). La contraseña
-se toma de ``SEED_DEMO_PASSWORD`` si tiene al menos 8 caracteres; si no está
-definida, se genera una contraseña aleatoria temporal y se muestra una sola vez
-en la consola del primer arranque. No hay contraseñas escritas en el código.
+falten al arrancar la API (``SEED_DEMO_USERS=true`` por defecto) con sus
+contraseñas base definidas por cuenta (``tecnico123``, ``jefe123``,
+``gerencia123`` y ``admin123``). Si defines ``SEED_DEMO_PASSWORD`` (8+
+caracteres), esa contraseña reemplaza a las anteriores para todas las cuentas.
 
 La flota, los destinos y la tarifa base quedan **vacíos** para cargarlos
 manualmente desde la app Android o el panel ``/admin`` (requisito del proyecto:
@@ -16,18 +16,18 @@ Si necesitas el catálogo demo para alguna demostración, define
 
 from __future__ import annotations
 
-import secrets
 from datetime import datetime
 
 from .extensions import db
 from .models import Destination, Tariff, User, Vehicle
 from .security import hash_password
 
-# Usuarios base de desarrollo. La contraseña se toma de SEED_DEMO_PASSWORD; nunca
-# se almacena en este archivo ni se versiona en el repositorio.
+# Usuarios base de desarrollo con sus contraseñas base por rol.
+# SEED_DEMO_PASSWORD (8+ caracteres), si está definido, las reemplaza a todas.
 DEMO_USERS = [
     {
         "email": "tecnico@teqmed.cl",
+        "password": "tecnico123",
         "nombre": "Técnico de Servicio",
         "rol": "tecnico",
         "cargo": "Técnico de Servicio",
@@ -35,6 +35,7 @@ DEMO_USERS = [
     },
     {
         "email": "jefe@teqmed.cl",
+        "password": "jefe123",
         "nombre": "Jefatura de Servicio Técnico",
         "rol": "jefe",
         "cargo": "Jefe de Servicio Técnico",
@@ -42,6 +43,7 @@ DEMO_USERS = [
     },
     {
         "email": "gerencia@teqmed.cl",
+        "password": "gerencia123",
         "nombre": "Gerencia y Finanzas",
         "rol": "gerencia",
         "cargo": "Gerencia y Finanzas",
@@ -49,6 +51,7 @@ DEMO_USERS = [
     },
     {
         "email": "admin@teqmed.cl",
+        "password": "admin123",
         "nombre": "Administrador TeqMed",
         "rol": "admin",
         "cargo": "Administrador del Sistema",
@@ -121,10 +124,10 @@ def seed_database(app) -> None:
     """Crea las cuentas base y, opcionalmente, el catálogo demo si no existen.
 
     - Usuarios base: con ``SEED_DEMO_USERS`` activo (por defecto) se crean
-      siempre que falten, sin modificar los que ya existen. Usan
-      ``SEED_DEMO_PASSWORD`` si tiene al menos 8 caracteres; si falta o es más
-      corta, se genera una contraseña aleatoria temporal y se muestra una sola
-      vez en la consola.
+      siempre que falten, sin modificar los que ya existen. Cada uno usa su
+      contraseña base definida en ``DEMO_USERS`` (``tecnico123``, ``jefe123``,
+      ``gerencia123``, ``admin123``). Si ``SEED_DEMO_PASSWORD`` tiene al menos
+      8 caracteres, esa contraseña reemplaza a todas las anteriores.
     - Catálogo: solo si ``SEED_DEMO_CATALOGOS`` está activo.
     """
 
@@ -132,8 +135,8 @@ def seed_database(app) -> None:
         changed = False
 
         if app.config.get("SEED_DEMO_USERS"):
-            password = str(app.config.get("SEED_DEMO_PASSWORD") or "").strip()
-            password_configurada = len(password) >= 8
+            password_global = str(app.config.get("SEED_DEMO_PASSWORD") or "").strip()
+            usar_password_global = len(password_global) >= 8
 
             faltantes = [
                 item
@@ -141,39 +144,20 @@ def seed_database(app) -> None:
                 if User.query.filter_by(email=item["email"]).first() is None
             ]
 
-            if faltantes:
-                if not password_configurada:
-                    if password:
-                        app.logger.warning(
-                            "SEED_DEMO_PASSWORD tiene menos de 8 caracteres; se ignora "
-                            "y se genera una contraseña aleatoria temporal."
-                        )
-                    password = secrets.token_urlsafe(18)
-
-                for item in faltantes:
-                    db.session.add(
-                        User(
-                            email=item["email"],
-                            password_hash=hash_password(password),
-                            nombre=item["nombre"],
-                            rol=item["rol"],
-                            cargo=item["cargo"],
-                            vehiculo_asignado=item["vehiculo_asignado"],
-                            activo=True,
-                        )
+            for item in faltantes:
+                password = password_global if usar_password_global else item["password"]
+                db.session.add(
+                    User(
+                        email=item["email"],
+                        password_hash=hash_password(password),
+                        nombre=item["nombre"],
+                        rol=item["rol"],
+                        cargo=item["cargo"],
+                        vehiculo_asignado=item["vehiculo_asignado"],
+                        activo=True,
                     )
-                    changed = True
-
-                if not password_configurada:
-                    emails = ", ".join(item["email"] for item in faltantes)
-                    app.logger.warning(
-                        "Cuentas base creadas con contraseña temporal generada: %s. "
-                        "Correos: %s. Esta contraseña se muestra solo ahora; para "
-                        "elegirla en instalaciones nuevas define SEED_DEMO_PASSWORD "
-                        "(mínimo 8 caracteres) antes de arrancar la API.",
-                        password,
-                        emails,
-                    )
+                )
+                changed = True
 
         if app.config.get("SEED_DEMO_CATALOGOS"):
             for item in DEMO_VEHICLES:
