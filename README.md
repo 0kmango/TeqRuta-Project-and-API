@@ -643,7 +643,7 @@ Resultado de referencia: **12/12 verificaciones OK** (el script usa
 **Proyecto académico:** DSY1105 — Desarrollo de Aplicaciones Móviles, Escuela de
 Informática y Telecomunicaciones, Duoc UC, para TEQMED SpA.
 
-**Autores:** equipo académico del proyecto TeqRuta.
+**Autores:** Hans Morales, Martina Norambuena y Williams Contreras
 
 **© 2026 — Todos los derechos reservados.**
 
