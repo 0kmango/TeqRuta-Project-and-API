@@ -85,8 +85,10 @@ make smoke
 make estado
 ```
 
-`make publicar` levanta Flask en loopback, crea el túnel, valida `/api/health`, guarda
-la URL pública y actualiza `../TeqRuta/local.properties` para que Gradle la embeba.
+`python run.py` también levanta el túnel automáticamente si `NGROK_AUTHTOKEN` está en
+`.env`: muestra la URL local y el dominio Ngrok, guarda `.ngrok-url` y actualiza
+`../TeqRuta/local.properties`. `make publicar` hace lo mismo desde `scripts/tunel.py
+iniciar` y valida `/api/health` antes de mostrar la salida.
 
 Salida esperada:
 
@@ -151,9 +153,14 @@ Si la app está en `Caso Semestral/TeqRuta` (carpeta hermana de `API Flask`), us
 TEQRUTA_APP_DIR="/mnt/c/Users/<usuario>/Desktop/DUOC UC/Semestre 4/Aplicaciones moviles/Caso Semestral/TeqRuta" make publicar
 ```
 
-En PowerShell sin WSL, levanta Flask y Ngrok por separado y define
-`$env:TEQRUTA_API_BASE_URL` con la URL HTTPS antes de ejecutar
-`.\gradlew.bat :app:installDebug`. No ejecutes `make` directamente en PowerShell.
+En PowerShell sin WSL, ejecuta la API con `python run.py`: si `NGROK_AUTHTOKEN` está
+en `.env`, inicia Ngrok, actualiza `local.properties` e imprime las URLs local y
+pública. Luego compila e instala con `.\gradlew.bat :app:installDebug`. No ejecutes
+`make` directamente en PowerShell.
+
+Si el binario `ngrok` no se puede ejecutar en el equipo, `scripts/tunel.py` puede usar
+el SDK oficial `@ngrok/ngrok` mediante Node.js: coloca `node.exe` en `.tools/node/` y
+el paquete en `.tools/ngrok-sdk/node_modules/` (ambos ignorados por Git).
 
 ---
 
@@ -294,6 +301,7 @@ subas al repositorio.
 | `HOST` | `127.0.0.1` | Interfaz de Flask; loopback para que Ngrok sea la única salida |
 | `PORT` | `5000` | Puerto local de Flask |
 | `FLASK_DEBUG` | `false` | En `.env.example`; `tunel.py` siempre lo fuerza a `false` |
+| `TEQRUTA_NGROK_AUTOSTART` | `true` | Si `NGROK_AUTHTOKEN` existe, `run.py` inicia Ngrok automáticamente. `tunel.py` lo pone en `false` para evitar dos túneles |
 | `TRUST_PROXY` | `true` en loopback | Usa `X-Forwarded-Proto/Host/For` de Ngrok |
 | `SECRET_KEY` | sin default (setup lo genera) | Clave de Flask. En desarrollo se genera un secreto aleatorio efímero si falta; en producción la API no arranca si falta, es de ejemplo, mide < 32 o iguala a `JWT_SECRET_KEY` |
 | `JWT_SECRET_KEY` | sin default (setup lo genera) | Firma de JWT. Mismas reglas estrictas que `SECRET_KEY` en producción |

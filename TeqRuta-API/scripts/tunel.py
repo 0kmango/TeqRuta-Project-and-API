@@ -52,6 +52,10 @@ FLASK_PID = RUN_DIR / "flask.pid"
 NGROK_LOG = RUN_DIR / "ngrok.log"
 FLASK_LOG = RUN_DIR / "flask.log"
 NGROK_CONFIG = RUN_DIR / "ngrok.yml"
+NGROK_SDK_LOG = RUN_DIR / "ngrok-sdk.log"
+NGROK_SDK_SCRIPT = ROOT / "scripts" / "ngrok_sdk.js"
+NGROK_SDK_DIR = TOOLS_DIR / "ngrok-sdk"
+NGROK_NODE_DIR = TOOLS_DIR / "node"
 NGROK_API = "http://127.0.0.1:4040/api/tunnels"
 HEADERS = {
     "Accept": "application/json",
@@ -94,6 +98,53 @@ def ngrok_bin() -> str | None:
     ):
         if candidate and Path(candidate).exists() and os.access(candidate, os.X_OK):
             return str(candidate)
+    return None
+
+
+def _binario_nodo() -> str | None:
+    """Busca Node.js para el puente opcional del SDK oficial de Ngrok."""
+
+    candidatos: list[object] = [
+        os.getenv("TEQRUTA_NODE_BIN", "").strip() or None,
+        NGROK_NODE_DIR / "node.exe",
+        NGROK_NODE_DIR / "node",
+        shutil.which("node"),
+    ]
+    for candidate in candidatos:
+        if candidate and Path(str(candidate)).is_file():
+            return str(candidate)
+    return None
+
+
+def _ngrok_sdk_disponible() -> bool:
+    """True si estan Node, el puente JS y el paquete @ngrok/ngrok locales."""
+
+    if not NGROK_SDK_SCRIPT.is_file() or not _binario_nodo():
+        return False
+    modulo = NGROK_SDK_DIR / "node_modules" / "@ngrok" / "ngrok"
+    return modulo.exists()
+
+
+def _entorno_ngrok_sdk() -> dict[str, str]:
+    env = os.environ.copy()
+    modulo_dir = str(NGROK_SDK_DIR / "node_modules")
+    node_path = env.get("NODE_PATH", "")
+    env["NODE_PATH"] = f"{modulo_dir}{os.pathsep}{node_path}" if node_path else modulo_dir
+    return env
+
+
+def _url_desde_log_sdk() -> str | None:
+    if not NGROK_SDK_LOG.exists():
+        return None
+    try:
+        lineas = NGROK_SDK_LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for linea in reversed(lineas):
+        if linea.startswith("NGROK_URL="):
+            url = linea.split("=", 1)[1].strip().rstrip("/")
+            if url.startswith("https://"):
+                return url
     return None
 
 
@@ -173,8 +224,28 @@ def _leer_log(path: Path, max_lineas: int = 12) -> str:
 
 
 def _pid_vivo(pid: int) -> bool:
+    if os.name == "nt":  # pragma: no cover - en Windows os.kill(pid, 0) termina el proceso
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return False
+        try:
+            codigo = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(codigo)):
+                return False
+            return codigo.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
         return True
     except OSError:
         return False
@@ -267,6 +338,8 @@ def iniciar_flask(host: str, port: int) -> subprocess.Popen | None:
             "PORT": str(port),
             "FLASK_DEBUG": "false",  # sin reloader: un solo proceso y un solo PID
             "PYTHONUNBUFFERED": "1",
+            # Este script ya levanta y controla Ngrok; evita un segundo tunel.
+            "TEQRUTA_NGROK_AUTOSTART": "false",
         }
     )
     with FLASK_LOG.open("w", encoding="utf-8") as log:
@@ -296,17 +369,17 @@ def leer_url_publica(timeout: float = 2.0) -> str | None:
     try:
         status, body = _http_json(NGROK_API, timeout=timeout)
     except Exception:  # noqa: BLE001 - el agente aún no abre la API
-        return None
+        return _url_desde_log_sdk()
     if status != 200 or not isinstance(body, dict):
-        return None
+        return _url_desde_log_sdk()
     for tunel in body.get("tunnels", []):
         public_url = str(tunel.get("public_url") or "")
         if public_url.startswith("https://"):
             return public_url.rstrip("/")
-    return None
+    return _url_desde_log_sdk()
 
 
-def iniciar_ngrok(port: int, dominio: str = "") -> subprocess.Popen:
+def _iniciar_ngrok_cli(port: int, dominio: str = "") -> subprocess.Popen:
     binario = ngrok_bin()
     if not binario:
         raise RuntimeError(
@@ -348,7 +421,7 @@ def iniciar_ngrok(port: int, dominio: str = "") -> subprocess.Popen:
         )
     _guardar_pid(NGROK_PID, proceso.pid)
 
-    fin = time.time() + 30
+    fin = time.time() + 10
     while time.time() < fin:
         if proceso.poll() is not None:
             raise RuntimeError(
@@ -358,12 +431,91 @@ def iniciar_ngrok(port: int, dominio: str = "") -> subprocess.Popen:
         url = leer_url_publica()
         if url:
             return proceso
-        time.sleep(0.7)
+        time.sleep(0.5)
 
     detener_pid(NGROK_PID)
     raise RuntimeError(
         "Ngrok no publicó una URL HTTPS a tiempo.\n"
         f"--- {NGROK_LOG} ---\n{_leer_log(NGROK_LOG, 20)}"
+    )
+
+
+def _iniciar_ngrok_sdk(port: int, dominio: str = "") -> subprocess.Popen:
+    """Levanta el túnel con el SDK oficial (@ngrok/ngrok) vía Node.js."""
+
+    node = _binario_nodo()
+    if not node or not _ngrok_sdk_disponible():
+        raise RuntimeError(
+            "No hay un agente Ngrok utilizable ni el SDK local (@ngrok/ngrok)."
+        )
+    if not os.getenv("NGROK_AUTHTOKEN", "").strip():
+        raise RuntimeError(
+            "Falta NGROK_AUTHTOKEN en .env para iniciar Ngrok con el SDK."
+        )
+
+    comando = [node, str(NGROK_SDK_SCRIPT), "--port", str(port)]
+    if dominio:
+        dominio = dominio.removeprefix("https://").removeprefix("http://").strip("/")
+        comando.extend(["--domain", dominio])
+
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    # Se borra el log previo para no leer una URL vieja del túnel anterior.
+    NGROK_SDK_LOG.unlink(missing_ok=True)
+    with NGROK_SDK_LOG.open("w", encoding="utf-8") as log:
+        proceso = subprocess.Popen(
+            comando,
+            cwd=ROOT,
+            env=_entorno_ngrok_sdk(),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            **_popen_kwargs(),
+        )
+    _guardar_pid(NGROK_PID, proceso.pid)
+
+    fin = time.time() + 30
+    while time.time() < fin:
+        if proceso.poll() is not None:
+            detalle = _leer_log(NGROK_SDK_LOG, 20)
+            raise RuntimeError(
+                "Ngrok SDK terminó antes de crear el túnel.\n"
+                f"--- {NGROK_SDK_LOG} ---\n{detalle}"
+            )
+        url = _url_desde_log_sdk()
+        if url:
+            return proceso
+        time.sleep(0.4)
+
+    detener_pid(NGROK_PID)
+    raise RuntimeError(
+        "Ngrok SDK no publicó una URL HTTPS a tiempo.\n"
+        f"--- {NGROK_SDK_LOG} ---\n{_leer_log(NGROK_SDK_LOG, 20)}"
+    )
+
+
+def iniciar_ngrok(port: int, dominio: str = "") -> subprocess.Popen:
+    """Inicia Ngrok con el agente CLI y, si falla, con el SDK oficial."""
+
+    error_cli: Exception | None = None
+    if ngrok_bin():
+        try:
+            return _iniciar_ngrok_cli(port, dominio)
+        except Exception as exc:  # noqa: BLE001 - se intenta el respaldo SDK
+            error_cli = exc
+            detener_pid(NGROK_PID)
+
+    if _ngrok_sdk_disponible() and os.getenv("NGROK_AUTHTOKEN", "").strip():
+        return _iniciar_ngrok_sdk(port, dominio)
+
+    if error_cli is not None:
+        raise error_cli
+    if not ngrok_bin() and not _ngrok_sdk_disponible():
+        raise RuntimeError(
+            "Ngrok no está instalado. Ejecuta `bash scripts/instalar_ngrok.sh` "
+            "o descárgalo desde https://ngrok.com/download."
+        )
+    raise RuntimeError(
+        "Falta NGROK_AUTHTOKEN. Crea una cuenta gratuita, copia tu token en "
+        "`.env` (NGROK_AUTHTOKEN=...) o ejecuta `ngrok config add-authtoken ...`."
     )
 
 
@@ -749,7 +901,7 @@ def cmd_iniciar(args: argparse.Namespace) -> int:
     port = int(args.puerto or os.getenv("PORT", "5000"))
     dominio = (args.dominio or os.getenv("NGROK_DOMAIN", "")).strip()
 
-    if not ngrok_bin():
+    if not ngrok_bin() and not _ngrok_sdk_disponible():
         print(
             "[tunel] Ngrok no está instalado.\n"
             "        Ejecuta: bash scripts/instalar_ngrok.sh\n"

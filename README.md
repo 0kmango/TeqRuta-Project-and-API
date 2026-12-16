@@ -237,33 +237,35 @@ Si hay más de un dispositivo conectado, indica el destino con `adb -s <serial>`
 ### 5.5 Ejecutar la app en un teléfono físico sin cable (HTTPS)
 
 Sin USB el teléfono necesita una URL accesible por red; la opción recomendada es Ngrok
-con HTTPS:
+con HTTPS. Con `NGROK_AUTHTOKEN` definido en `TeqRuta-API/.env`, `run.py` levanta el
+túnel automáticamente, actualiza `TeqRuta/local.properties` y muestra tanto la URL local
+como el dominio público:
 
 ```powershell
-# Terminal 1: API
 cd TeqRuta-API
 .\.venv\Scripts\python run.py
-
-# Terminal 2: túnel
-ngrok http 5000
 ```
 
-Ngrok entrega una URL como:
+Salida esperada (el dominio puede variar si no reservaste uno):
 
 ```text
-https://xxxx.ngrok-free.dev
+  API local   : http://127.0.0.1:5000
+  Ngrok       : https://xxxx.ngrok-free.dev
 ```
 
-Compila e instala la app con esa URL explícita:
+Luego compila e instala la app; Gradle ya toma la URL HTTPS desde `local.properties`:
 
 ```powershell
 cd TeqRuta
-$env:TEQRUTA_API_BASE_URL = "https://xxxx.ngrok-free.dev/"
 .\gradlew.bat :app:assembleDebug
 ```
 
-La URL explícita tiene prioridad sobre la detección automática. Para distribución real
-usa HTTPS; no uses HTTP claro fuera de `localhost`/`10.0.2.2`.
+Si prefieres fijar la URL manualmente al compilar, define
+`$env:TEQRUTA_API_BASE_URL = "https://xxxx.ngrok-free.dev/"` (tiene prioridad sobre
+`local.properties`). Para que `run.py` no inicie el túnel usa
+`$env:TEQRUTA_NGROK_AUTOSTART = "false"` y gestiona Ngrok con `scripts/tunel.py iniciar`
+o `ngrok http 5000`. Para distribución real usa HTTPS; no uses HTTP claro fuera de
+`localhost`/`10.0.2.2`.
 
 ---
 
