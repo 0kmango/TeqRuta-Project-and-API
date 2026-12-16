@@ -1,8 +1,10 @@
 """Datos iniciales para desarrollo y demostración académica.
 
-Por defecto la API solo crea los **usuarios base** (técnico, jefe, gerencia y
-admin) cuando se define ``SEED_DEMO_PASSWORD`` en el entorno (mínimo 8
-caracteres). No hay contraseñas escritas en el código fuente.
+Las **cuentas base** (técnico, jefe, gerencia y admin) se crean siempre que
+falten al arrancar la API (``SEED_DEMO_USERS=true`` por defecto). La contraseña
+se toma de ``SEED_DEMO_PASSWORD`` si tiene al menos 8 caracteres; si no está
+definida, se genera una contraseña aleatoria temporal y se muestra una sola vez
+en la consola del primer arranque. No hay contraseñas escritas en el código.
 
 La flota, los destinos y la tarifa base quedan **vacíos** para cargarlos
 manualmente desde la app Android o el panel ``/admin`` (requisito del proyecto:
@@ -14,14 +16,12 @@ Si necesitas el catálogo demo para alguna demostración, define
 
 from __future__ import annotations
 
-import logging
+import secrets
 from datetime import datetime
 
 from .extensions import db
 from .models import Destination, Tariff, User, Vehicle
 from .security import hash_password
-
-logger = logging.getLogger(__name__)
 
 # Usuarios base de desarrollo. La contraseña se toma de SEED_DEMO_PASSWORD; nunca
 # se almacena en este archivo ni se versiona en el repositorio.
@@ -118,10 +118,13 @@ DEMO_DESTINATIONS = [
 
 
 def seed_database(app) -> None:
-    """Crea los usuarios base y, opcionalmente, el catálogo demo si no existen.
+    """Crea las cuentas base y, opcionalmente, el catálogo demo si no existen.
 
-    - Usuarios: solo si ``SEED_DEMO_USERS`` está activo y ``SEED_DEMO_PASSWORD``
-      tiene al menos 8 caracteres (no se crean cuentas con claves débiles).
+    - Usuarios base: con ``SEED_DEMO_USERS`` activo (por defecto) se crean
+      siempre que falten, sin modificar los que ya existen. Usan
+      ``SEED_DEMO_PASSWORD`` si tiene al menos 8 caracteres; si falta o es más
+      corta, se genera una contraseña aleatoria temporal y se muestra una sola
+      vez en la consola.
     - Catálogo: solo si ``SEED_DEMO_CATALOGOS`` está activo.
     """
 
@@ -129,27 +132,48 @@ def seed_database(app) -> None:
         changed = False
 
         if app.config.get("SEED_DEMO_USERS"):
-            password = str(app.config.get("SEED_DEMO_PASSWORD") or "")
-            if len(password) < 8:
-                logger.warning(
-                    "SEED_DEMO_USERS activo pero SEED_DEMO_PASSWORD no está definida "
-                    "o tiene menos de 8 caracteres: no se crean usuarios demo."
-                )
-            else:
-                for item in DEMO_USERS:
-                    if User.query.filter_by(email=item["email"]).first() is None:
-                        db.session.add(
-                            User(
-                                email=item["email"],
-                                password_hash=hash_password(password),
-                                nombre=item["nombre"],
-                                rol=item["rol"],
-                                cargo=item["cargo"],
-                                vehiculo_asignado=item["vehiculo_asignado"],
-                                activo=True,
-                            )
+            password = str(app.config.get("SEED_DEMO_PASSWORD") or "").strip()
+            password_configurada = len(password) >= 8
+
+            faltantes = [
+                item
+                for item in DEMO_USERS
+                if User.query.filter_by(email=item["email"]).first() is None
+            ]
+
+            if faltantes:
+                if not password_configurada:
+                    if password:
+                        app.logger.warning(
+                            "SEED_DEMO_PASSWORD tiene menos de 8 caracteres; se ignora "
+                            "y se genera una contraseña aleatoria temporal."
                         )
-                        changed = True
+                    password = secrets.token_urlsafe(18)
+
+                for item in faltantes:
+                    db.session.add(
+                        User(
+                            email=item["email"],
+                            password_hash=hash_password(password),
+                            nombre=item["nombre"],
+                            rol=item["rol"],
+                            cargo=item["cargo"],
+                            vehiculo_asignado=item["vehiculo_asignado"],
+                            activo=True,
+                        )
+                    )
+                    changed = True
+
+                if not password_configurada:
+                    emails = ", ".join(item["email"] for item in faltantes)
+                    app.logger.warning(
+                        "Cuentas base creadas con contraseña temporal generada: %s. "
+                        "Correos: %s. Esta contraseña se muestra solo ahora; para "
+                        "elegirla en instalaciones nuevas define SEED_DEMO_PASSWORD "
+                        "(mínimo 8 caracteres) antes de arrancar la API.",
+                        password,
+                        emails,
+                    )
 
         if app.config.get("SEED_DEMO_CATALOGOS"):
             for item in DEMO_VEHICLES:

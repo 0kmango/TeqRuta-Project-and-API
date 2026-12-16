@@ -127,16 +127,25 @@ Copy-Item .env.example .env
 
 Edita `TeqRuta-API/.env` antes de arrancar:
 
-- Genera `SECRET_KEY` y `JWT_SECRET_KEY` aleatorias (mínimo 32 caracteres cada una):
+- **Dónde generar `SECRET_KEY` y `JWT_SECRET_KEY` (obligatorio, mínimo 32 caracteres cada una):**
+  ejecuta este comando en la terminal dentro de `TeqRuta-API` y copia los dos valores
+  generados al `.env` (reemplazando los de ejemplo):
 
   ```powershell
   .\.venv\Scripts\python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(48)); print('JWT_SECRET_KEY=' + secrets.token_urlsafe(48))"
   ```
 
-- Define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) si quieres que el primer
-  arranque cree las cuentas base (`tecnico@`, `jefe@`, `gerencia@`, `admin@teqmed.cl`).
-  Si lo dejas vacío, crea un administrador después con la API/PostgreSQL ya iniciados:
-  `.\.venv\Scripts\python -m flask --app wsgi create-admin`.
+  En Linux/macOS/WSL puedes usar `python3 -c "..."` con el mismo comando, o bien
+  `make setup` / `python3 scripts/preparar_env.py`, que crean `.env` con secretos
+  aleatorios automáticamente.
+
+- **Contraseña de las cuentas base (recomendado):** define `SEED_DEMO_PASSWORD` con una
+  contraseña de mínimo 8 caracteres. En el primer arranque la API creará (o dejará
+  existentes) las cuentas base `tecnico@teqmed.cl`, `jefe@teqmed.cl`,
+  `gerencia@teqmed.cl` y `admin@teqmed.cl` con esa contraseña. Si omites
+  `SEED_DEMO_PASSWORD`, la API igual crea las cuentas base pero genera una contraseña
+  temporal aleatoria y la **muestra una sola vez en la consola** del arranque; también
+  puedes cambiarla después con `flask --app wsgi create-admin` o desde `/admin`.
 - Agrega `NGROK_AUTHTOKEN` solo si vas a publicar con Ngrok.
 
 Luego inicia la API:
@@ -312,19 +321,29 @@ cargan manualmente desde la app (“Nuevo Vehículo”, “Nuevo Destino”, “
 tarifa) o el panel `/admin`, siempre contra la API. Para sembrar un catálogo demo usa
 `SEED_DEMO_CATALOGOS=true`.
 
-**No hay contraseñas escritas en el código.** Las cuentas base
-(`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`) solo
-se crean si defines `SEED_DEMO_USERS=true` **y** `SEED_DEMO_PASSWORD` con al menos 8
-caracteres; todos los usuarios base reciben esa contraseña de desarrollo. Si no la
-defines, la API no crea usuarios demo.
+**Las cuentas base existen siempre** (al primer arranque, si aún no están en la base):
+`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
 
-Alternativas recomendadas:
+- **Contraseña recomendada (la eliges tú):** define `SEED_DEMO_PASSWORD` en
+  `TeqRuta-API/.env` con mínimo 8 caracteres **antes** del primer arranque. Las 4
+  cuentas base se crearán con esa contraseña.
+- **Si no defines `SEED_DEMO_PASSWORD`:** la API igual crea las cuentas base, pero les
+  asigna una contraseña temporal aleatoria y la **imprime una sola vez en la consola**
+  donde corre `run.py`. Cópiala en ese momento o cámbiala luego.
+- **Cambiar/definir contraseña después:** con la API corriendo usa
+  `.\.venv\Scripts\python -m flask --app wsgi create-admin` (crea/gestiona un admin) o
+  entra al panel `/admin` con una cuenta admin y actualiza usuarios.
 
-- Crear un administrador real sin datos demo: `flask --app wsgi create-admin`
-  (pide correo, contraseña de mínimo 8 caracteres y nombre).
-- Crear el resto de cuentas desde `/admin` o `POST /api/mantenedores/usuarios`.
+**No hay contraseñas escritas en el código ni en este repositorio.**
+
+Notas:
+
+- La cuenta `tecnico@teqmed.cl` es para la app móvil; no tiene acceso al panel web `/admin`
+  (solo `admin`, `jefe` y `gerencia`).
 - El registro público (`POST /api/auth/register`) está **deshabilitado por defecto**
-  (`ALLOW_PUBLIC_REGISTER=false`) y solo se habilita de forma explícita.
+  (`ALLOW_PUBLIC_REGISTER=false`).
+- En una base de datos que ya existe, la API no sobreescribe usuarios/contraseñas
+  existentes (solo crea las cuentas base que falten).
 
 ---
 
@@ -567,7 +586,7 @@ Resultado de referencia: **12/12 verificaciones OK** (el script exige
 
 | Síntoma | Causa / solución |
 |---|---|
-| `401` al iniciar sesión | Verifica `/api/health` y que la cuenta exista: créala con `flask --app wsgi create-admin` (mínimo 8 caracteres) o habilita `SEED_DEMO_PASSWORD` >= 8 antes de arrancar la API |
+| `401` al iniciar sesión | Correo o contraseña incorrectos. Verifica que la API responda en `/api/health` y usa la contraseña definida en `SEED_DEMO_PASSWORD` (antes del primer arranque). Si no la definiste, revisa la consola donde corre `run.py` (la contraseña temporal se muestra una sola vez) o cámbiala con `flask --app wsgi create-admin` / desde `/admin`. |
 | La API no levanta la base (`No hay PostgreSQL disponible...`) | Revisa internet (el modo portable descarga los binarios la primera vez) o levanta uno con `make db-postgres` y ajusta `DATABASE_URL`/`POSTGRES_PORT`. |
 | La app no conecta | La API debe estar corriendo. En emulador usa sola `10.0.2.2:5000`; en teléfono por USB ejecuta `adb reverse tcp:5000 tcp:5000` (la app usa `localhost:5000`) |
 | `10.0.2.2` no responde en emulador | Verifica `/api/health` en el PC y acepta el permiso de red local (Android 17 / API 37) cuando la app lo pida |
@@ -593,9 +612,10 @@ Resultado de referencia: **12/12 verificaciones OK** (el script exige
   `scripts/preparar_env_produccion.py`.
 - **Contraseñas:** mínimo 8 caracteres (`PASSWORD_MIN_LENGTH`) en registro, panel y
   cambiadores de usuarios. Se almacenan con Bcrypt; no hay usuarios ni claves demo en
-  el código. `SEED_DEMO_USERS=true` solo crea cuentas si `SEED_DEMO_PASSWORD` tiene 8+
-  caracteres. En `TestingConfig` el seed de usuarios demo está desactivado y las
-  pruebas crean usuarios con contraseñas aleatorias.
+  el código. Las cuentas base se crean al primer arranque si faltan: con
+  `SEED_DEMO_PASSWORD` (8+ caracteres) usan esa contraseña; si no, la API genera una
+  contraseña temporal y la muestra una sola vez en consola. En `TestingConfig` el seed
+  de usuarios demo está desactivado y las pruebas crean usuarios con contraseñas aleatorias.
 - **Registro público deshabilitado** por defecto (`ALLOW_PUBLIC_REGISTER=false`); las
   cuentas las crea un administrador o `flask --app wsgi create-admin`.
 - **CORS vacío por defecto** (`CORS_ORIGINS=`), porque la app Android no envía

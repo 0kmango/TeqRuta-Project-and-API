@@ -59,7 +59,7 @@ make setup
 
 1. crea `.venv` e instala `requirements-dev.txt`;
 2. descarga el agente Ngrok en `.tools/` si no existe uno en el sistema;
-3. crea `.env` desde `.env.example` con `SECRET_KEY` y `JWT_SECRET_KEY` aleatorios;
+3. crea `.env` desde `.env.example` con `SECRET_KEY` y `JWT_SECRET_KEY` aleatorios (generados por `scripts/preparar_env.py`; también puedes generarlos manualmente con `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`);
 4. si definiste `NGROK_AUTHTOKEN` en el entorno, lo copia al `.env`.
 
 Obtén tu token en <https://dashboard.ngrok.com/get-started/your-authtoken> y edita
@@ -110,12 +110,11 @@ cd ../TeqRuta
 ./gradlew :app:installDebug       # o abrir el proyecto en Android Studio
 ```
 
-Con el emulador o dispositivo listo, inicia sesión con una cuenta creada en la API.
-**No hay contraseñas en el código:** define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres)
-junto a `SEED_DEMO_USERS=true` antes de arrancar la API para crear las cuentas base
-(`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`) con esa
-contraseña, o crea un administrador con `flask --app wsgi create-admin`. Si la app está
-en otra ruta, publica con:
+Con el emulador o dispositivo listo, inicia sesión con una cuenta existente.
+**Las cuentas base existen siempre** al primer arranque (si faltan): `tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
+Define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) en `.env` antes del primer arranque para elegir su contraseña; si no la defines, la API las crea con una contraseña temporal aleatoria y la muestra una sola vez en la consola.
+También puedes crear/cambiar un admin con `flask --app wsgi create-admin`.
+Si la app está en otra ruta, publica con:
 
 ```bash
 TEQRUTA_APP_DIR=/ruta/a/TeqRuta make publicar
@@ -306,8 +305,8 @@ subas al repositorio.
 | `POSTGRES_MAINTENANCE_DB` | `postgres` | Base de mantenimiento usada para crear la base si no existe |
 | `DB_AUTOSTART` | `true` | Levanta PostgreSQL automáticamente al iniciar (portable y, si falla, Docker) |
 | `PG_PORTABLE_VERSION` | `16.9.0` | Versión del PostgreSQL portable que se descarga |
-| `SEED_DEMO_USERS` | `true` en desarrollo | Crea las cuentas base (técnico/jefe/gerencia/admin) **solo** si `SEED_DEMO_PASSWORD` tiene al menos 8 caracteres. En `TestingConfig` es `false` |
-| `SEED_DEMO_PASSWORD` | vacío | Contraseña de desarrollo para las cuentas base; vacía = no se crean usuarios demo. Nunca se versiona |
+| `SEED_DEMO_USERS` | `true` en desarrollo | Crea las cuentas base (técnico/jefe/gerencia/admin) al primer arranque si faltan. Usa `SEED_DEMO_PASSWORD` si tiene 8+ caracteres; si no, genera una contraseña temporal y la muestra en consola. En `TestingConfig` es `false` |
+| `SEED_DEMO_PASSWORD` | vacío | Contraseña para las cuentas base (mínimo 8). Si está vacía, la API crea las cuentas igual con una contraseña temporal aleatoria mostrada una sola vez en consola. Nunca se versiona |
 | `SEED_DEMO_CATALOGOS` | `false` | Siembra flota, destinos y tarifa demo. Por defecto el catálogo arranca vacío para cargarlo a mano |
 | `CORS_ORIGINS` | vacío (`[]`) | Orígenes permitidos (lista separada por comas o `*`). Vacío por defecto: la app Android no envía `Origin` |
 | `PUBLIC_BASE_URL` | vacío | URL canónica opcional para enlaces |
@@ -521,27 +520,18 @@ La API arranca **sin datos de catálogo**: la flota, los destinos y la tarifa se
 manualmente desde la app (“Nuevo Vehículo”, “Nuevo Destino”, “Actualizar” tarifa) o el
 panel `/admin`. Para sembrar el catálogo demo define `SEED_DEMO_CATALOGOS=true`.
 
-**No hay contraseñas escritas en el código.** Las cuentas base
-(`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl`, `admin@teqmed.cl`) solo se
-crean si `SEED_DEMO_USERS=true` **y** `SEED_DEMO_PASSWORD` tiene al menos 8 caracteres;
-todas usan esa contraseña de desarrollo. Si `SEED_DEMO_PASSWORD` falta o es corta, la
-API registra un aviso y no crea ningún usuario demo.
+**Las cuentas base existen siempre** al primer arranque (si faltan):
+`tecnico@teqmed.cl`, `jefe@teqmed.cl`, `gerencia@teqmed.cl` y `admin@teqmed.cl`.
 
-```dotenv
-# .env de desarrollo (nunca versionar valores reales)
-SEED_DEMO_USERS=true
-SEED_DEMO_PASSWORD=elige-una-clave-de-8-o-mas
-```
+- Define `SEED_DEMO_PASSWORD` (mínimo 8 caracteres) en `.env` **antes del primer
+  arranque** para elegir su contraseña (recomendado). Todas las cuentas base usarán esa
+  contraseña.
+- Si no defines `SEED_DEMO_PASSWORD`, la API igual crea las cuentas base con una
+  **contraseña temporal aleatoria** y la muestra una sola vez en la consola del arranque.
+- Para crear/cambiar un administrador manualmente: `flask --app wsgi create-admin`.
 
-Alternativas sin datos demo:
-
-```bash
-# Crea un administrador real (pide correo, contraseña >= 8 y nombre)
-flask --app wsgi create-admin
-
-# El resto de cuentas se crean desde /admin/usuarios,
-# POST /api/mantenedores/usuarios o la app de Administración
-```
+**No hay contraseñas escritas en el código ni en el repositorio.** En una base ya
+existente no se sobreescriben usuarios/contraseñas; solo se crean las cuentas que falten.
 
 El registro público (`POST /api/auth/register`) está deshabilitado por defecto
 (`ALLOW_PUBLIC_REGISTER=false`); solo se habilita explícitamente (por ejemplo, en
@@ -923,9 +913,7 @@ sin necesidad de WSL.
   (`make setup` / `scripts/preparar_env_produccion.py` ya lo hacen). Con
   `APP_ENV=production` la API se niega a arrancar (`RuntimeError`) si faltan, son de
   ejemplo, miden menos de 32 o son iguales.
-- `SEED_DEMO_USERS=false`, `SEED_DEMO_CATALOGOS=false` y `SEED_DEMO_PASSWORD` vacío: no
-  hay contraseñas ni usuarios demo en el código. Crea el primer administrador con
-  `flask --app wsgi create-admin` (contraseña >= `PASSWORD_MIN_LENGTH` = 8).
+- SEED_DEMO_CATALOGOS=false en producción. Las cuentas base se crean si faltan; define SEED_DEMO_PASSWORD (>= 8) para fijar su contraseña o usa lask --app wsgi create-admin (contraseña >= PASSWORD_MIN_LENGTH = 8). Si no defines SEED_DEMO_PASSWORD, la API generará una contraseña temporal y la mostrará en consola.
 - `ALLOW_PUBLIC_REGISTER=false` (default): las cuentas las crea un administrador
   desde `/admin/usuarios` o la API.
 - `CORS_ORIGINS` vacío por defecto; si un navegador externo consume la API, define una

@@ -355,7 +355,7 @@ y el smoke validan la API real; el smoke exige credenciales por variables de ent
 | `API_BASE_URL=AUTO (...)` | Modo automático: emulador usa `10.0.2.2:5000` y teléfono USB `localhost:5000` (requiere `adb reverse tcp:5000 tcp:5000`). Para HTTPS público define una URL explícita. |
 | `Cleartext HTTP traffic not permitted` | Estás usando una URL HTTP en release. Usa la URL HTTPS de Ngrok. |
 | Ngrok devuelve una página HTML | Falta `Ngrok-Skip-Browser-Warning` (la app ya lo envía) o el túnel no apunta al puerto correcto. |
-| `401` al iniciar sesión | Verifica `/api/health` y que la cuenta exista: créala con `flask --app wsgi create-admin` (mínimo 8 caracteres) o define `SEED_DEMO_PASSWORD` (>= 8) con `SEED_DEMO_USERS=true` antes de arrancar la API. |
+| `401` al iniciar sesión | Contraseña incorrecta. Usa la contraseña de `SEED_DEMO_PASSWORD` (definida antes del primer arranque) o la temporal mostrada en la consola de `run.py`; también puedes cambiarla con `flask --app wsgi create-admin` o desde `/admin`. |
 | La app funciona en emulador pero no en físico | Por USB falta `adb reverse tcp:5000 tcp:5000`; sin cable necesita una URL HTTPS pública explícita. En emulador Android 17 acepta el permiso de red local. |
 | Cambió la URL de Ngrok | Recompila con `make publicar` o configura `NGROK_DOMAIN` estático. |
 | `SDK location not found` | Crea `local.properties` con `sdk.dir=...` o abre el proyecto en Android Studio. |
